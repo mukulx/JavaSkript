@@ -58,7 +58,8 @@ final class MannequinVisibility {
   }
 
   void applyTo(JavaSkriptPlugin plugin, Entity entity, Player player) {
-    ServerUtil.runForPlayer(
+    // Without waiting if possible, or the player would see the entity for a moment
+    ServerUtil.runNowForPlayer(
         plugin,
         player,
         () -> {

@@ -95,6 +95,16 @@ public class ServerUtil {
     }
   }
 
+  /** Run a task on a player's thread: right now if this is it already, else on the next tick. */
+  public static void runNowForPlayer(
+      org.bukkit.plugin.Plugin plugin, org.bukkit.entity.Player player, Runnable action) {
+    if (Bukkit.isOwnedByCurrentRegion(player)) {
+      action.run();
+    } else {
+      runForPlayer(plugin, player, action);
+    }
+  }
+
   /** Run a task for a specific player on their region thread (Folia-safe). */
   public static void runForPlayer(
       org.bukkit.plugin.Plugin plugin, org.bukkit.entity.Player player, Runnable action) {
