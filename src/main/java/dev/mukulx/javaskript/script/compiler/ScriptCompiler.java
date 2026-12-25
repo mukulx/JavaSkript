@@ -290,7 +290,7 @@ public class ScriptCompiler {
         Class<?> examinableClass = Class.forName("net.kyori.examination.Examinable");
         addToClasspath(entries, examinableClass);
       } catch (ClassNotFoundException e) {
-        plugin.getLogger().warning("Adventure Examination API not found in classpath");
+        // Adventure 5 (Minecraft 26.x) no longer depends on it
       }
 
       // Add Adventure MiniMessage

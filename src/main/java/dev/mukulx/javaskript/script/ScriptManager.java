@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -454,6 +455,36 @@ public class ScriptManager {
   }
 
   /**
+   * Compile every script in a folder in the background, so that loading it afterwards only has to
+   * start the scripts. Call on the server thread.
+   */
+  public CompletableFuture<Void> compileAhead(File directory) {
+    compiler.warmUp();
+    return CompletableFuture.runAsync(
+        () -> precompile(ScriptFiles.scripts(directory)), compileExecutor);
+  }
+
+  /**
+   * Compile a folder in the background, then run an action on the server thread. The action also
+   * runs if compiling ahead failed; the scripts are then compiled as they load.
+   */
+  public void whenCompiled(File directory, Runnable action) {
+    compileAhead(directory)
+        .exceptionally(
+            t -> {
+              plugin.debug("Compiling ahead failed: " + t);
+              return null;
+            })
+        .thenRun(() -> serverThread.accept(action))
+        .exceptionally(
+            t -> {
+              // The plugin was disabled while compiling
+              plugin.debug("Dropped a batch load: " + t);
+              return null;
+            });
+  }
+
+  /**
    * Compile the scripts of a batch load that are not cached yet, several at a time. This only
    * prepares bytecode: each script is still loaded one by one in order, and one whose source an
    * event handler rewrites, or which fails here, is compiled again by its own load.
@@ -484,7 +515,7 @@ public class ScriptManager {
       }
     }
     int threads = Math.min(Math.min(4, Runtime.getRuntime().availableProcessors()), jobs.size());
-    if (threads < 2) {
+    if (threads < 1) {
       return;
     }
 
@@ -828,8 +859,7 @@ public class ScriptManager {
                   + " dependencies for "
                   + queuedKey
                   + " in the background");
-      java.util.concurrent.CompletableFuture.supplyAsync(
-              () -> resolveDependenciesBlocking(dependencies, queuedKey))
+      CompletableFuture.supplyAsync(() -> resolveDependenciesBlocking(dependencies, queuedKey))
           .thenAccept(
               resolved -> {
                 pendingDependencies.put(
@@ -1543,17 +1573,17 @@ public class ScriptManager {
   /** Resolve Maven coordinates off the game thread. Never call this on the main thread. */
   private List<File> resolveDependenciesBlocking(List<String> dependencies, String scriptKey) {
     List<File> dependencyFiles = new ArrayList<>();
-    List<java.util.concurrent.CompletableFuture<List<File>>> futures =
+    List<CompletableFuture<List<File>>> futures =
         dependencies.stream()
             .map(
                 dep ->
-                    java.util.concurrent.CompletableFuture.supplyAsync(
+                    CompletableFuture.supplyAsync(
                         () -> plugin.getDependencyManager().resolveDependency(dep)))
             .collect(java.util.stream.Collectors.toList());
 
     // One shared deadline, so a hung download can't block the load forever
     long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MINUTES.toNanos(5);
-    for (java.util.concurrent.CompletableFuture<List<File>> future : futures) {
+    for (CompletableFuture<List<File>> future : futures) {
       try {
         long remaining = Math.max(1L, deadline - System.nanoTime());
         List<File> resolved = future.get(remaining, java.util.concurrent.TimeUnit.NANOSECONDS);

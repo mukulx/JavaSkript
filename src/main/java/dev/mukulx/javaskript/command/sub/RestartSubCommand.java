@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.command.sub;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.ScriptManager;
 import dev.mukulx.javaskript.util.ServerUtil;
 import java.io.File;
 import java.util.*;
@@ -32,118 +33,77 @@ public class RestartSubCommand extends SubCommand {
 
     String rawTarget = joinArgs(args, 1);
 
+    ScriptManager scripts = plugin.getScriptManager();
     if (rawTarget.equalsIgnoreCase("all")) {
-      // Restart all scripts
       sender.sendMessage(Component.text("Restarting all scripts...").color(NamedTextColor.YELLOW));
-
-      try {
-        plugin.getScriptManager().unloadAllScripts();
-        sender.sendMessage(Component.text("All scripts unloaded").color(NamedTextColor.GRAY));
-
-        // Small delay to ensure cleanup (Folia-safe via global region scheduler)
-        Runnable loadTask =
-            () -> {
-              plugin.getScriptManager().loadAllScripts();
-              int count = plugin.getScriptManager().getLoadedScripts().size();
-              sender.sendMessage(
-                  Component.text("Successfully restarted " + count + " script(s)!")
-                      .color(NamedTextColor.GREEN));
-            };
-
-        if (ServerUtil.isFolia()) {
-          plugin
-              .getServer()
-              .getGlobalRegionScheduler()
-              .runDelayed(plugin, task -> loadTask.run(), 20L);
-        } else {
-          plugin.getServer().getScheduler().runTaskLater(plugin, loadTask, 20L);
-        }
-      } catch (Exception e) {
-        sender.sendMessage(
-            Component.text("Error restarting scripts: " + e.getMessage())
-                .color(NamedTextColor.RED));
-        plugin.getLogger().severe("Error restarting scripts: " + e.getMessage());
-      }
-    } else if (plugin.getScriptManager().isDirectory(rawTarget)) {
-      File dir = plugin.getScriptManager().resolveDirectory(rawTarget);
-      int unloadedCount = plugin.getScriptManager().unloadDirectory(rawTarget);
-      sender.sendMessage(
-          Component.text(
-                  "Restarting folder: "
-                      + rawTarget
-                      + " ("
-                      + unloadedCount
-                      + " script(s) unloaded)...")
-              .color(NamedTextColor.YELLOW));
-
-      Runnable loadTask =
+      runBatch(
+          sender,
+          scripts.getScriptsFolder(),
           () -> {
-            int count = plugin.getScriptManager().loadDirectory(dir);
+            scripts.unloadAllScripts();
+            sender.sendMessage(Component.text("All scripts unloaded").color(NamedTextColor.GRAY));
+            later(
+                () -> {
+                  scripts.loadAllScripts();
+                  int count = scripts.getLoadedScripts().size();
+                  sender.sendMessage(
+                      Component.text("Successfully restarted " + count + " script(s)!")
+                          .color(NamedTextColor.GREEN));
+                });
+          });
+    } else if (scripts.isDirectory(rawTarget)) {
+      File dir = scripts.resolveDirectory(rawTarget);
+      runBatch(
+          sender,
+          dir,
+          () -> {
+            int unloaded = scripts.unloadDirectory(rawTarget);
             sender.sendMessage(
                 Component.text(
-                        "Successfully restarted folder: "
+                        "Restarting folder: "
                             + rawTarget
                             + " ("
-                            + count
-                            + " script(s) loaded)!")
-                    .color(NamedTextColor.GREEN));
-          };
-
-      if (ServerUtil.isFolia()) {
-        plugin
-            .getServer()
-            .getGlobalRegionScheduler()
-            .runDelayed(plugin, task -> loadTask.run(), 20L);
-      } else {
-        plugin.getServer().getScheduler().runTaskLater(plugin, loadTask, 20L);
-      }
+                            + unloaded
+                            + " script(s) unloaded)...")
+                    .color(NamedTextColor.YELLOW));
+            later(
+                () -> {
+                  int count = scripts.loadDirectory(dir);
+                  sender.sendMessage(
+                      Component.text(
+                              "Successfully restarted folder: "
+                                  + rawTarget
+                                  + " ("
+                                  + count
+                                  + " script(s) loaded)!")
+                          .color(NamedTextColor.GREEN));
+                });
+          });
     } else {
-      // Restart specific script
-      String scriptKey = rawTarget;
-      if (!scriptKey.endsWith(".java")) {
-        scriptKey += ".java";
-      }
-
+      String scriptKey = rawTarget.endsWith(".java") ? rawTarget : rawTarget + ".java";
       sender.sendMessage(
           Component.text("Restarting script: " + scriptKey).color(NamedTextColor.YELLOW));
 
-      File scriptFile = plugin.getScriptManager().resolveScriptFile(scriptKey);
-
+      File scriptFile = scripts.resolveScriptFile(scriptKey);
       if (!scriptFile.exists()) {
         sender.sendMessage(
             Component.text("Script not found: " + scriptKey).color(NamedTextColor.RED));
         return;
       }
 
-      // Unload
-      plugin.getScriptManager().unloadScript(plugin.getScriptManager().getScriptKey(scriptFile));
+      scripts.unloadScript(scripts.getScriptKey(scriptFile));
       sender.sendMessage(Component.text("Script unloaded").color(NamedTextColor.GRAY));
-
-      // Reload after delay (Folia-safe)
-      String finalScriptKey = scriptKey;
-      Runnable reloadTask =
-          () -> {
-            boolean success = plugin.getScriptManager().loadScript(scriptFile);
-
-            if (success) {
-              sender.sendMessage(
-                  Component.text("Successfully restarted: " + finalScriptKey)
-                      .color(NamedTextColor.GREEN));
-            } else {
-              sender.sendMessage(
-                  Component.text("Failed to restart: " + finalScriptKey).color(NamedTextColor.RED));
-            }
-          };
-
-      if (ServerUtil.isFolia()) {
-        plugin
-            .getServer()
-            .getGlobalRegionScheduler()
-            .runDelayed(plugin, task -> reloadTask.run(), 20L);
-      } else {
-        plugin.getServer().getScheduler().runTaskLater(plugin, reloadTask, 20L);
-      }
+      later(
+          () ->
+              scripts.loadScriptAsync(
+                  scriptFile,
+                  result -> sendLoadResult(sender, scriptKey, "restarted", "restart", result)));
     }
+  }
+
+  /** Give the unloaded scripts a second to finish what they were doing. */
+  private void later(Runnable load) {
+    ServerUtil.runLaterSync(plugin, load, 20L);
   }
 
   @Override

@@ -11,6 +11,7 @@ import dev.mukulx.javaskript.script.ScriptManager;
 import dev.mukulx.javaskript.update.UpdateChecker;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.watcher.FileWatcher;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import org.bstats.bukkit.Metrics;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -171,29 +172,8 @@ public final class JavaSkriptPlugin extends JavaPlugin {
             return true;
           });
 
-      // Boot-time scripts load one tick later so enable finishes fast and never
-      // blocks the server while compiling. Heavy compile work stays off the enable path.
       if (getConfig().getBoolean("scripts.auto-load", true)) {
-        try {
-          dev.mukulx.javaskript.util.ServerUtil.runLaterSync(
-              this,
-              () -> {
-                try {
-                  scriptManager.loadAllScripts();
-                } catch (Throwable t) {
-                  getLogger()
-                      .severe(
-                          "Error occurred during script auto-load (plugin remains running): "
-                              + t.getMessage());
-                }
-              },
-              1L);
-        } catch (Throwable t) {
-          getLogger()
-              .severe(
-                  "Error occurred during script auto-load (plugin remains running): "
-                      + t.getMessage());
-        }
+        autoLoadScripts();
       }
 
       // Asynchronous NIO hot-swapper loop for live script edits
@@ -359,6 +339,32 @@ public final class JavaSkriptPlugin extends JavaPlugin {
     instance = null;
 
     getLogger().info("JavaSkript has been disabled!");
+  }
+
+  /** Compile while the server is still starting, and start the scripts on its first tick. */
+  private void autoLoadScripts() {
+    CompletableFuture<Void> compiled = scriptManager.compileAhead(scriptManager.getScriptsFolder());
+    ServerUtil.runLaterSync(
+        this,
+        () -> {
+          if (ServerUtil.isFolia()) {
+            // Other regions are ticking already; waiting would only stall the global one
+            compiled.whenComplete((done, t) -> ServerUtil.runSync(this, this::loadScripts));
+          } else {
+            // Wait, so that every script is running before the first player can join
+            compiled.exceptionally(t -> null).join();
+            loadScripts();
+          }
+        },
+        1L);
+  }
+
+  private void loadScripts() {
+    try {
+      scriptManager.loadAllScripts();
+    } catch (Throwable t) {
+      getLogger().log(Level.SEVERE, "Error while loading scripts", t);
+    }
   }
 
   public static JavaSkriptPlugin getInstance() {

@@ -3,7 +3,9 @@ package dev.mukulx.javaskript.command.sub;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.script.ScriptLoadResult;
 import dev.mukulx.javaskript.script.compiler.CompileDiagnostics;
+import java.io.File;
 import java.util.*;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -76,6 +78,27 @@ public abstract class SubCommand {
               Component.text("The " + verb + " of " + scriptKey + " was replaced by a newer load")
                   .color(NamedTextColor.GRAY));
     }
+  }
+
+  /**
+   * Compile a folder in the background, then run a batch command on the server thread and tell the
+   * sender if it fails.
+   */
+  protected void runBatch(CommandSender sender, File directory, Runnable batch) {
+    plugin
+        .getScriptManager()
+        .whenCompiled(
+            directory,
+            () -> {
+              try {
+                batch.run();
+              } catch (Exception e) {
+                sender.sendMessage(
+                    Component.text("Error loading scripts: " + e.getMessage())
+                        .color(NamedTextColor.RED));
+                plugin.getLogger().log(Level.SEVERE, "Error loading scripts", e);
+              }
+            });
   }
 
   /** Join args from startIndex onwards, separated by spaces. */
