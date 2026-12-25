@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api.team;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -43,8 +44,8 @@ public class Team {
         id,
         name,
         name != null && name.length() > 4
-            ? "[" + name.substring(0, 4).toUpperCase() + "]"
-            : "[" + id.toUpperCase() + "]",
+            ? "[" + name.substring(0, 4).toUpperCase(Locale.ROOT) + "]"
+            : "[" + id.toUpperCase(Locale.ROOT) + "]",
         "",
         "",
         NamedTextColor.WHITE,
@@ -71,7 +72,7 @@ public class Team {
       Location home,
       double balance,
       long createdAt) {
-    this.id = Objects.requireNonNull(id, "team id cannot be null").toLowerCase();
+    this.id = Objects.requireNonNull(id, "team id cannot be null").toLowerCase(Locale.ROOT);
     this.name = name != null && !name.isBlank() ? name : id;
     this.tag = tag != null ? tag : "";
     this.prefix = prefix != null ? prefix : "";

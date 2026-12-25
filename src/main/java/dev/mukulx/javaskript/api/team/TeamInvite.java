@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api.team;
 
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import org.bukkit.Bukkit;
@@ -15,7 +16,7 @@ public class TeamInvite {
   private final long expirationMillis;
 
   public TeamInvite(String teamId, UUID targetUuid, UUID inviterUuid, long expirationMillis) {
-    this.teamId = Objects.requireNonNull(teamId, "teamId cannot be null").toLowerCase();
+    this.teamId = Objects.requireNonNull(teamId, "teamId cannot be null").toLowerCase(Locale.ROOT);
     this.targetUuid = Objects.requireNonNull(targetUuid, "targetUuid cannot be null");
     this.inviterUuid = Objects.requireNonNull(inviterUuid, "inviterUuid cannot be null");
     this.createdAt = System.currentTimeMillis();

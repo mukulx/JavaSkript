@@ -4,6 +4,7 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.PlaceholderHelper;
 import dev.mukulx.javaskript.api.team.Team;
 import dev.mukulx.javaskript.api.team.TeamRole;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -195,7 +196,7 @@ public class TeamTabBridge {
         switch (plugin
             .getConfig()
             .getString("modules.teams.tab.vanilla-scoreboard", "auto")
-            .toLowerCase()) {
+            .toLowerCase(Locale.ROOT)) {
           case "never" -> false;
           case "always" -> true;
           default -> !tabPluginPresent;
@@ -369,7 +370,7 @@ public class TeamTabBridge {
   }
 
   private String getScoreboardTeamName(String teamId) {
-    String cleanId = teamId.replaceAll("[^a-zA-Z0-9_]", "").toLowerCase();
+    String cleanId = teamId.replaceAll("[^a-zA-Z0-9_]", "").toLowerCase(Locale.ROOT);
     String fullName = SCOREBOARD_PREFIX + cleanId;
     return fullName.length() > 16 ? fullName.substring(0, 16) : fullName;
   }

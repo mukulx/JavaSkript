@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -143,7 +144,11 @@ public class TeamStorage {
           String prefix = rs.getString("prefix");
           String suffix = rs.getString("suffix");
           String colorStr = rs.getString("color");
-          UUID leader = UUID.fromString(rs.getString("leader"));
+          UUID leader = parseUuid(rs.getString("leader"));
+          if (leader == null) {
+            plugin.getLogger().warning("Skipping team " + id + ": its leader is not a valid UUID");
+            continue;
+          }
           boolean friendlyFire = rs.getInt("friendly_fire") == 1;
           boolean open = rs.getInt("open") == 1;
           int maxSize = rs.getInt("max_size");
@@ -152,7 +157,7 @@ public class TeamStorage {
 
           NamedTextColor color = NamedTextColor.WHITE;
           if (colorStr != null && !colorStr.isBlank()) {
-            NamedTextColor parsed = NamedTextColor.NAMES.value(colorStr.toLowerCase());
+            NamedTextColor parsed = NamedTextColor.NAMES.value(colorStr.toLowerCase(Locale.ROOT));
             if (parsed != null) {
               color = parsed;
             }
@@ -203,7 +208,11 @@ public class TeamStorage {
           String teamId = rs.getString("team_id");
           Team team = teams.get(teamId);
           if (team != null) {
-            UUID uuid = UUID.fromString(rs.getString("uuid"));
+            UUID uuid = parseUuid(rs.getString("uuid"));
+            if (uuid == null) {
+              plugin.getLogger().warning("Skipping a member with an invalid UUID in " + teamId);
+              continue;
+            }
             TeamRole role = TeamRole.fromString(rs.getString("role"), TeamRole.MEMBER);
             long joinTimestamp = rs.getLong("join_timestamp");
             long lastActive = rs.getLong("last_active_timestamp");
@@ -242,80 +251,94 @@ public class TeamStorage {
    *
    * @param team The team to save
    */
+  /** Save a team with its members and metadata; either all of it is stored or nothing. */
   public synchronized void saveTeamSync(Team team) {
     if (team == null) return;
     try {
       Connection conn = getConnection();
-      String query =
-          "INSERT INTO teams (id, name, tag, prefix, suffix, color, leader, friendly_fire, open, max_size, "
-              + "home_world, home_x, home_y, home_z, home_yaw, home_pitch, balance, created_at) "
-              + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-              + "ON CONFLICT(id) DO UPDATE SET "
-              + "name = excluded.name, "
-              + "tag = excluded.tag, "
-              + "prefix = excluded.prefix, "
-              + "suffix = excluded.suffix, "
-              + "color = excluded.color, "
-              + "leader = excluded.leader, "
-              + "friendly_fire = excluded.friendly_fire, "
-              + "open = excluded.open, "
-              + "max_size = excluded.max_size, "
-              + "home_world = excluded.home_world, "
-              + "home_x = excluded.home_x, "
-              + "home_y = excluded.home_y, "
-              + "home_z = excluded.home_z, "
-              + "home_yaw = excluded.home_yaw, "
-              + "home_pitch = excluded.home_pitch, "
-              + "balance = excluded.balance;";
-
-      try (PreparedStatement stmt = conn.prepareStatement(query)) {
-        stmt.setString(1, team.getId());
-        stmt.setString(2, team.getName());
-        stmt.setString(3, team.getTag());
-        stmt.setString(4, team.getPrefix());
-        stmt.setString(5, team.getSuffix());
-        stmt.setString(
-            6, team.getColor() != null ? NamedTextColor.NAMES.key(team.getColor()) : "white");
-        stmt.setString(7, team.getLeader().toString());
-        stmt.setInt(8, team.isFriendlyFireEnabled() ? 1 : 0);
-        stmt.setInt(9, team.isOpen() ? 1 : 0);
-        stmt.setInt(10, team.getMaxSize());
-
-        Location home = team.getHome();
-        String homeWorld = team.getHomeWorldName();
-        if (homeWorld == null && home != null && home.getWorld() != null) {
-          homeWorld = home.getWorld().getName();
-        }
-        if (home != null && homeWorld != null) {
-          stmt.setString(11, homeWorld);
-          stmt.setDouble(12, home.getX());
-          stmt.setDouble(13, home.getY());
-          stmt.setDouble(14, home.getZ());
-          stmt.setFloat(15, home.getYaw());
-          stmt.setFloat(16, home.getPitch());
-        } else {
-          stmt.setNull(11, java.sql.Types.VARCHAR);
-          stmt.setNull(12, java.sql.Types.DOUBLE);
-          stmt.setNull(13, java.sql.Types.DOUBLE);
-          stmt.setNull(14, java.sql.Types.DOUBLE);
-          stmt.setNull(15, java.sql.Types.FLOAT);
-          stmt.setNull(16, java.sql.Types.FLOAT);
-        }
-
-        stmt.setDouble(17, team.getBalance());
-        stmt.setLong(18, team.getCreatedAt());
-
-        stmt.executeUpdate();
+      conn.setAutoCommit(false);
+      try {
+        writeTeam(conn, team);
+        conn.commit();
+      } catch (SQLException | RuntimeException e) {
+        conn.rollback();
+        throw e;
+      } finally {
+        conn.setAutoCommit(true);
       }
-
-      // Save members
-      for (TeamMember member : team.getMembers().values()) {
-        saveMemberSync(team.getId(), member);
-      }
-      saveMetadata(conn, team);
     } catch (SQLException e) {
       plugin.getLogger().log(Level.SEVERE, "Failed to save team: " + team.getId(), e);
     }
+  }
+
+  private void writeTeam(Connection conn, Team team) throws SQLException {
+    String query =
+        "INSERT INTO teams (id, name, tag, prefix, suffix, color, leader, friendly_fire, open, max_size, "
+            + "home_world, home_x, home_y, home_z, home_yaw, home_pitch, balance, created_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            + "ON CONFLICT(id) DO UPDATE SET "
+            + "name = excluded.name, "
+            + "tag = excluded.tag, "
+            + "prefix = excluded.prefix, "
+            + "suffix = excluded.suffix, "
+            + "color = excluded.color, "
+            + "leader = excluded.leader, "
+            + "friendly_fire = excluded.friendly_fire, "
+            + "open = excluded.open, "
+            + "max_size = excluded.max_size, "
+            + "home_world = excluded.home_world, "
+            + "home_x = excluded.home_x, "
+            + "home_y = excluded.home_y, "
+            + "home_z = excluded.home_z, "
+            + "home_yaw = excluded.home_yaw, "
+            + "home_pitch = excluded.home_pitch, "
+            + "balance = excluded.balance;";
+
+    try (PreparedStatement stmt = conn.prepareStatement(query)) {
+      stmt.setString(1, team.getId());
+      stmt.setString(2, team.getName());
+      stmt.setString(3, team.getTag());
+      stmt.setString(4, team.getPrefix());
+      stmt.setString(5, team.getSuffix());
+      stmt.setString(
+          6, team.getColor() != null ? NamedTextColor.NAMES.key(team.getColor()) : "white");
+      stmt.setString(7, team.getLeader().toString());
+      stmt.setInt(8, team.isFriendlyFireEnabled() ? 1 : 0);
+      stmt.setInt(9, team.isOpen() ? 1 : 0);
+      stmt.setInt(10, team.getMaxSize());
+
+      Location home = team.getHome();
+      String homeWorld = team.getHomeWorldName();
+      if (homeWorld == null && home != null && home.getWorld() != null) {
+        homeWorld = home.getWorld().getName();
+      }
+      if (home != null && homeWorld != null) {
+        stmt.setString(11, homeWorld);
+        stmt.setDouble(12, home.getX());
+        stmt.setDouble(13, home.getY());
+        stmt.setDouble(14, home.getZ());
+        stmt.setFloat(15, home.getYaw());
+        stmt.setFloat(16, home.getPitch());
+      } else {
+        stmt.setNull(11, java.sql.Types.VARCHAR);
+        stmt.setNull(12, java.sql.Types.DOUBLE);
+        stmt.setNull(13, java.sql.Types.DOUBLE);
+        stmt.setNull(14, java.sql.Types.DOUBLE);
+        stmt.setNull(15, java.sql.Types.FLOAT);
+        stmt.setNull(16, java.sql.Types.FLOAT);
+      }
+
+      stmt.setDouble(17, team.getBalance());
+      stmt.setLong(18, team.getCreatedAt());
+
+      stmt.executeUpdate();
+    }
+
+    // Save members
+    for (TeamMember member : team.getMembers().values()) {
+      writeMember(conn, team.getId(), member);
+    }
+    saveMetadata(conn, team);
   }
 
   /** Replace the stored metadata with the team's current entries, stored as strings. */
@@ -358,24 +381,28 @@ public class TeamStorage {
     if (teamId == null || member == null) return;
     try {
       Connection conn = getConnection();
-      String query =
-          "INSERT INTO team_members (team_id, uuid, role, join_timestamp, last_active_timestamp) "
-              + "VALUES (?, ?, ?, ?, ?) "
-              + "ON CONFLICT(uuid) DO UPDATE SET "
-              + "team_id = excluded.team_id, "
-              + "role = excluded.role, "
-              + "last_active_timestamp = excluded.last_active_timestamp;";
-
-      try (PreparedStatement stmt = conn.prepareStatement(query)) {
-        stmt.setString(1, teamId.toLowerCase());
-        stmt.setString(2, member.getUniqueId().toString());
-        stmt.setString(3, member.getRole().name());
-        stmt.setLong(4, member.getJoinTimestamp());
-        stmt.setLong(5, member.getLastActiveTimestamp());
-        stmt.executeUpdate();
-      }
+      writeMember(conn, teamId, member);
     } catch (SQLException e) {
       plugin.getLogger().log(Level.SEVERE, "Failed to save member: " + member.getUniqueId(), e);
+    }
+  }
+
+  private void writeMember(Connection conn, String teamId, TeamMember member) throws SQLException {
+    String query =
+        "INSERT INTO team_members (team_id, uuid, role, join_timestamp, last_active_timestamp) "
+            + "VALUES (?, ?, ?, ?, ?) "
+            + "ON CONFLICT(uuid) DO UPDATE SET "
+            + "team_id = excluded.team_id, "
+            + "role = excluded.role, "
+            + "last_active_timestamp = excluded.last_active_timestamp;";
+
+    try (PreparedStatement stmt = conn.prepareStatement(query)) {
+      stmt.setString(1, teamId.toLowerCase(Locale.ROOT));
+      stmt.setString(2, member.getUniqueId().toString());
+      stmt.setString(3, member.getRole().name());
+      stmt.setLong(4, member.getJoinTimestamp());
+      stmt.setLong(5, member.getLastActiveTimestamp());
+      stmt.executeUpdate();
     }
   }
 
@@ -426,7 +453,7 @@ public class TeamStorage {
    */
   public synchronized void deleteTeamSync(String teamId) {
     if (teamId == null) return;
-    String id = teamId.toLowerCase();
+    String id = teamId.toLowerCase(Locale.ROOT);
     try {
       Connection conn = getConnection();
       try (PreparedStatement stmt =
@@ -475,7 +502,7 @@ public class TeamStorage {
               try (PreparedStatement stmt =
                   conn.prepareStatement(
                       "DELETE FROM team_metadata WHERE team_id = ? AND meta_key = ?")) {
-                stmt.setString(1, teamId.toLowerCase());
+                stmt.setString(1, teamId.toLowerCase(Locale.ROOT));
                 stmt.setString(2, key);
                 stmt.executeUpdate();
               }
@@ -484,7 +511,7 @@ public class TeamStorage {
                   "INSERT INTO team_metadata (team_id, meta_key, meta_value) VALUES (?, ?, ?) "
                       + "ON CONFLICT(team_id, meta_key) DO UPDATE SET meta_value = excluded.meta_value;";
               try (PreparedStatement stmt = conn.prepareStatement(query)) {
-                stmt.setString(1, teamId.toLowerCase());
+                stmt.setString(1, teamId.toLowerCase(Locale.ROOT));
                 stmt.setString(2, key);
                 stmt.setString(3, value.toString());
                 stmt.executeUpdate();
@@ -523,6 +550,14 @@ public class TeamStorage {
       } catch (SQLException e) {
         plugin.getLogger().log(Level.WARNING, "Error closing Team SQLite connection", e);
       }
+    }
+  }
+
+  private static UUID parseUuid(String value) {
+    try {
+      return value != null ? UUID.fromString(value) : null;
+    } catch (IllegalArgumentException e) {
+      return null;
     }
   }
 }

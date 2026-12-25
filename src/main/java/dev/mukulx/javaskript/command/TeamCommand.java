@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -67,7 +68,7 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
       return true;
     }
 
-    String sub = args[0].toLowerCase();
+    String sub = args[0].toLowerCase(Locale.ROOT);
     switch (sub) {
       case "create" -> handleCreate(player, args);
       case "invite" -> handleInvite(player, args);
@@ -175,9 +176,9 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
     String id;
     if (args.length == 2) {
       name = args[1];
-      id = name.toLowerCase().replaceAll("[^a-z0-9_]", "");
+      id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "");
     } else {
-      id = args[1].toLowerCase().replaceAll("[^a-z0-9_]", "");
+      id = args[1].toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "");
       name = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
     }
 
@@ -251,7 +252,7 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
       return;
     }
 
-    String teamId = args[1].toLowerCase();
+    String teamId = args[1].toLowerCase(Locale.ROOT);
     Optional<Team> teamOpt = Teams.getByName(teamId);
     if (teamOpt.isEmpty()) {
       messages.send(
@@ -633,28 +634,28 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
     }
 
     if (args.length == 1) {
-      String prefix = args[0].toLowerCase();
+      String prefix = args[0].toLowerCase(Locale.ROOT);
       return SUBCOMMANDS.stream()
           .filter(sub -> sub.startsWith(prefix))
           .collect(Collectors.toList());
     }
 
     if (args.length == 2) {
-      String sub = args[0].toLowerCase();
-      String prefix = args[1].toLowerCase();
+      String sub = args[0].toLowerCase(Locale.ROOT);
+      String prefix = args[1].toLowerCase(Locale.ROOT);
 
       switch (sub) {
         case "invite" -> {
           return Bukkit.getOnlinePlayers().stream()
               .map(Player::getName)
-              .filter(name -> name.toLowerCase().startsWith(prefix))
+              .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
               .filter(name -> !name.equalsIgnoreCase(player.getName()))
               .collect(Collectors.toList());
         }
         case "join", "info" -> {
           return Teams.getAll().stream()
               .map(Team::getId)
-              .filter(id -> id.toLowerCase().startsWith(prefix))
+              .filter(id -> id.toLowerCase(Locale.ROOT).startsWith(prefix))
               .collect(Collectors.toList());
         }
         case "kick", "transfer" -> {
@@ -664,7 +665,8 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
           for (UUID uuid : teamOpt.get().getMemberUuids()) {
             if (!uuid.equals(player.getUniqueId())) {
               OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
-              if (op.getName() != null && op.getName().toLowerCase().startsWith(prefix)) {
+              if (op.getName() != null
+                  && op.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
                 members.add(op.getName());
               }
             }
