@@ -57,6 +57,12 @@ public class HttpHelper {
   }
 
   /** Run a callback on the server thread, unless its script or the plugin has since stopped. */
+  /** Drop open connections. Only for the plugin's own helper, which owns the client. */
+  public void shutdown() {
+    closed = true;
+    httpClient.shutdownNow();
+  }
+
   void deliver(Runnable callback) {
     if (closed || plugin == null || !plugin.isEnabled()) {
       return;

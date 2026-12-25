@@ -426,6 +426,7 @@ public class Hologram {
     }
     despawn();
     this.spawned = true;
+    HologramChunkListener.track(this);
 
     double currentY = location.getY();
     for (HologramLine line : lines) {
@@ -445,6 +446,7 @@ public class Hologram {
 
   public void despawn() {
     this.spawned = false;
+    HologramChunkListener.untrack(this);
     for (HologramLine line : lines) {
       line.despawn();
     }
@@ -462,7 +464,11 @@ public class Hologram {
 
   public void teleport(Location newLocation) {
     if (newLocation == null) return;
+    HologramChunkListener.untrack(this);
     this.location = newLocation.clone();
+    if (spawned) {
+      HologramChunkListener.track(this);
+    }
     reposition();
     if (foliaTask != null) {
       // Follow the hologram to the region that now owns its lines
@@ -474,6 +480,11 @@ public class Hologram {
     for (HologramLine line : lines) {
       line.update();
     }
+  }
+
+  /** Spawn the lines whose entities went away with their chunk. */
+  void restore() {
+    reposition();
   }
 
   private void reposition() {
