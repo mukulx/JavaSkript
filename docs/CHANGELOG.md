@@ -2,12 +2,7 @@
 
 All notable changes to JavaSkript are documented in GitHub Releases.
 
-## [Unreleased]
-
-### Features
-- **Resource Pack API:** Scripts register resource packs from folders, zips, URLs or code (`ResourcePackHelper`, `ResourcePacks`). JavaSkript hosts them on a built-in HTTP server (`modules.resource-packs`) and sends every pack to joining players. Includes 2D and 3D custom item models (1.21.4+ `item_model`), textures, sounds, priorities, required packs and load callbacks. Unchanged packs are not downloaded again after a reload.
-- **Custom Economies:** `Economy.setProvider` lets a script provide the main economy for `Economy`, team banks and Vault. Script-registered providers and currencies are released when the script unloads.
-- **Teams:** `rename` and `transferLeadership` on `TeamHelper`, `save` refreshes tab names, team metadata is persisted, and team banks can use a registered currency (`modules.teams.bank.currency`).
+## [2.1.1] - 2026-12-25
 
 ### Performance
 - Compiled scripts are cached on disk, so a restart no longer compiles scripts that have not changed.
@@ -35,6 +30,15 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - Action bars and boss bars accept a delay of 0 on Folia.
 - Commands and names work on servers with a Turkish locale.
 - The update check compares version numbers and stays quiet without internet access.
+
+## [2.1.0] - 2026-10-19
+
+### Features
+- **Resource Pack API:** Scripts register resource packs from folders, zips, URLs or code (`ResourcePackHelper`, `ResourcePacks`). JavaSkript hosts them on a built-in HTTP server (`modules.resource-packs`) and sends every pack to joining players. Includes 2D and 3D custom item models (1.21.4+ `item_model`), textures, sounds, priorities, required packs and load callbacks. Unchanged packs are not downloaded again after a reload.
+- **Custom Economies:** `Economy.setProvider` lets a script provide the main economy for `Economy`, team banks and Vault. Script-registered providers and currencies are released when the script unloads.
+- **Teams:** `rename` and `transferLeadership` on `TeamHelper`, `save` refreshes tab names, team metadata is persisted, and team banks can use a registered currency (`modules.teams.bank.currency`).
+
+### Bug Fixes
 - Economy no longer overwrites a balance with the starting balance when the database is briefly unavailable, and failed saves are reported instead of succeeding.
 - Team messages now use the `teams.*` keys from `messages.yml`; none of them could be changed before.
 - Queued team saves are written on shutdown instead of being dropped after a 3 second stall.
