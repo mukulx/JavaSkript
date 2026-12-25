@@ -95,10 +95,13 @@ public class ChatConfirmation {
     AtomicBoolean resolved = new AtomicBoolean(false);
 
     // Register accept action token
+    // Answering with one button retires the other as well
+    java.util.List<String> tokens = new java.util.concurrent.CopyOnWriteArrayList<>();
     String acceptToken =
         chatHelper.registerAction(
             p -> {
               if (resolved.compareAndSet(false, true)) {
+                tokens.forEach(chatHelper::invalidateAction);
                 if (onAccept != null) {
                   onAccept.accept(p);
                 }
@@ -111,6 +114,7 @@ public class ChatConfirmation {
         chatHelper.registerAction(
             p -> {
               if (resolved.compareAndSet(false, true)) {
+                tokens.forEach(chatHelper::invalidateAction);
                 if (onDeny != null) {
                   onDeny.accept(p);
                 }
@@ -119,6 +123,8 @@ public class ChatConfirmation {
             true);
 
     // Build interactive component
+    tokens.addAll(java.util.List.of(acceptToken, denyToken));
+
     chatHelper
         .builder()
         .text(questionText)
@@ -136,7 +142,7 @@ public class ChatConfirmation {
             if (resolved.compareAndSet(false, true)) {
               chatHelper.invalidateAction(acceptToken);
               chatHelper.invalidateAction(denyToken);
-              if (onTimeout != null && player.isOnline()) {
+              if (onTimeout != null && player.isOnline() && !chatHelper.isClosed()) {
                 onTimeout.accept(player);
               }
             }
