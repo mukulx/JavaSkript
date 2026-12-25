@@ -6,11 +6,16 @@ import dev.mukulx.javaskript.util.ServerUtil;
 import java.io.File;
 import java.sql.*;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /** Easy database access for scripts Supports SQLite out of the box */
@@ -19,6 +24,11 @@ public class DatabaseHelper {
   private final JavaSkriptPlugin plugin;
   private final String scriptName;
   private Connection connection;
+  private boolean closed; // guarded by this
+  private final Set<String> warnedStatements = ConcurrentHashMap.newKeySet();
+  // Async statements run one after another in the order they were issued
+  private final Object queueLock = new Object();
+  private CompletableFuture<?> lastAsync = CompletableFuture.completedFuture(null);
   private final File dbFile;
 
   public DatabaseHelper(JavaSkriptPlugin plugin, String scriptName) {
@@ -41,6 +51,12 @@ public class DatabaseHelper {
       if (connection != null && !connection.isClosed()) {
         return true;
       }
+      if (closed) {
+        plugin
+            .getLogger()
+            .warning("[" + scriptName + "] Database used after the script was unloaded");
+        return false;
+      }
 
       // Create folder only when actually connecting to database
       File parentFolder = dbFile.getParentFile();
@@ -57,6 +73,41 @@ public class DatabaseHelper {
     } catch (SQLException e) {
       plugin.getLogger().log(Level.SEVERE, "[" + scriptName + "] Failed to connect to database", e);
       return false;
+    }
+  }
+
+  /**
+   * Finish the statements already queued, then disconnect for good. Called when the script unloads,
+   * so writes issued from onDisable are kept and nothing reconnects afterwards.
+   */
+  public void close() {
+    CompletableFuture<?> pending;
+    synchronized (queueLock) {
+      pending = lastAsync;
+    }
+    try {
+      pending.get(5, TimeUnit.SECONDS);
+    } catch (TimeoutException e) {
+      plugin
+          .getLogger()
+          .warning("[" + scriptName + "] Database is still busy after 5 seconds, closing it");
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (Exception ignored) {
+      // The failed statement was already reported
+    }
+    synchronized (this) {
+      closed = true;
+      disconnect();
+    }
+  }
+
+  private <T> CompletableFuture<T> queue(Supplier<T> statement) {
+    // Its own lock: a running statement holds "this", and queueing must not wait for it
+    synchronized (queueLock) {
+      CompletableFuture<T> next = lastAsync.handleAsync((previous, error) -> statement.get());
+      lastAsync = next;
+      return next;
     }
   }
 
@@ -81,7 +132,9 @@ public class DatabaseHelper {
    */
   public synchronized int executeUpdate(String sql, Object... params) {
     warnIfBlocking(sql);
-    connect();
+    if (!connect()) {
+      return -1;
+    }
 
     try (PreparedStatement stmt = connection.prepareStatement(sql)) {
       setParameters(stmt, params);
@@ -103,8 +156,10 @@ public class DatabaseHelper {
    */
   public synchronized List<Map<String, Object>> executeQuery(String sql, Object... params) {
     warnIfBlocking(sql);
-    connect();
     List<Map<String, Object>> results = new ArrayList<>();
+    if (!connect()) {
+      return results;
+    }
 
     try (PreparedStatement stmt = connection.prepareStatement(sql)) {
       setParameters(stmt, params);
@@ -114,7 +169,7 @@ public class DatabaseHelper {
         int columnCount = meta.getColumnCount();
 
         while (rs.next()) {
-          Map<String, Object> row = new HashMap<>();
+          Map<String, Object> row = new LinkedHashMap<>(); // keeps the column order
           for (int i = 1; i <= columnCount; i++) {
             row.put(meta.getColumnName(i), rs.getObject(i));
           }
@@ -131,8 +186,7 @@ public class DatabaseHelper {
   /** Execute a query off-thread and deliver its result on the global server scheduler. */
   public CompletableFuture<List<Map<String, Object>>> executeQueryAsync(
       String sql, Consumer<List<Map<String, Object>>> callback, Object... params) {
-    CompletableFuture<List<Map<String, Object>>> future =
-        CompletableFuture.supplyAsync(() -> executeQuery(sql, params));
+    CompletableFuture<List<Map<String, Object>>> future = queue(() -> executeQuery(sql, params));
     if (callback != null) {
       future.thenAccept(rows -> runGlobal(() -> callback.accept(rows)));
     }
@@ -142,8 +196,7 @@ public class DatabaseHelper {
   /** Execute an update off-thread and deliver its affected-row count on the global scheduler. */
   public CompletableFuture<Integer> executeUpdateAsync(
       String sql, Consumer<Integer> callback, Object... params) {
-    CompletableFuture<Integer> future =
-        CompletableFuture.supplyAsync(() -> executeUpdate(sql, params));
+    CompletableFuture<Integer> future = queue(() -> executeUpdate(sql, params));
     if (callback != null) {
       future.thenAccept(result -> runGlobal(() -> callback.accept(result)));
     }
@@ -182,7 +235,9 @@ public class DatabaseHelper {
    * @return true if exists
    */
   public synchronized boolean tableExists(String tableName) {
-    connect();
+    if (!connect()) {
+      return false;
+    }
 
     try (ResultSet rs = connection.getMetaData().getTables(null, null, tableName, null)) {
       return rs.next();
@@ -210,7 +265,10 @@ public class DatabaseHelper {
 
   private void warnIfBlocking(String sql) {
     try {
-      if (org.bukkit.Bukkit.isPrimaryThread()) {
+      // Once per statement: repeating it on every call would lag the server even more
+      if (org.bukkit.Bukkit.isPrimaryThread()
+          && warnedStatements.size() < 100
+          && warnedStatements.add(sql)) {
         plugin
             .getLogger()
             .warning(

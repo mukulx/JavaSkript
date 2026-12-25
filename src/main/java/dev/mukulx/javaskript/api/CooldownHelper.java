@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -70,7 +71,7 @@ public class CooldownHelper {
         (id, cooldowns) -> {
           Map<String, CooldownEntry> map =
               cooldowns != null ? cooldowns : new ConcurrentHashMap<>();
-          map.put(key.toLowerCase(), entry);
+          map.put(key.toLowerCase(Locale.ROOT), entry);
           return map;
         });
     purgeIfDue(now);
@@ -85,14 +86,11 @@ public class CooldownHelper {
     if (uuid == null || key == null) return false;
     Map<String, CooldownEntry> map = playerCooldowns.get(uuid);
     if (map == null) return false;
-    String normalizedKey = key.toLowerCase();
+    String normalizedKey = key.toLowerCase(Locale.ROOT);
     CooldownEntry entry = map.get(normalizedKey);
     if (entry == null) return false;
     if (entry.isExpired()) {
-      map.remove(normalizedKey);
-      if (map.isEmpty()) {
-        playerCooldowns.remove(uuid);
-      }
+      removeEntry(uuid, normalizedKey, entry);
       return false;
     }
     return true;
@@ -107,10 +105,13 @@ public class CooldownHelper {
     if (uuid == null || key == null) return 0;
     Map<String, CooldownEntry> map = playerCooldowns.get(uuid);
     if (map == null) return 0;
-    String normalizedKey = key.toLowerCase();
+    String normalizedKey = key.toLowerCase(Locale.ROOT);
     CooldownEntry entry = map.get(normalizedKey);
-    if (entry == null || entry.isExpired()) {
-      map.remove(normalizedKey);
+    if (entry == null) {
+      return 0;
+    }
+    if (entry.isExpired()) {
+      removeEntry(uuid, normalizedKey, entry);
       return 0;
     }
     return entry.remainingMillis();
@@ -146,7 +147,7 @@ public class CooldownHelper {
     if (uuid == null || key == null) return 1.0;
     Map<String, CooldownEntry> map = playerCooldowns.get(uuid);
     if (map == null) return 1.0;
-    CooldownEntry entry = map.get(key.toLowerCase());
+    CooldownEntry entry = map.get(key.toLowerCase(Locale.ROOT));
     if (entry == null) return 1.0;
     return entry.progress();
   }
@@ -158,13 +159,24 @@ public class CooldownHelper {
 
   public void reset(UUID uuid, String key) {
     if (uuid == null || key == null) return;
-    Map<String, CooldownEntry> map = playerCooldowns.get(uuid);
-    if (map != null) {
-      map.remove(key.toLowerCase());
-      if (map.isEmpty()) {
-        playerCooldowns.remove(uuid);
-      }
-    }
+    removeEntry(uuid, key.toLowerCase(Locale.ROOT), null);
+  }
+
+  /**
+   * Remove a cooldown, and the player's map once it is empty, as one step. With an expected entry,
+   * a cooldown set again in the meantime is kept.
+   */
+  private void removeEntry(UUID uuid, String key, CooldownEntry expected) {
+    playerCooldowns.computeIfPresent(
+        uuid,
+        (id, cooldowns) -> {
+          if (expected == null) {
+            cooldowns.remove(key);
+          } else {
+            cooldowns.remove(key, expected);
+          }
+          return cooldowns.isEmpty() ? null : cooldowns;
+        });
   }
 
   public void resetAll(Player player) {
@@ -192,17 +204,17 @@ public class CooldownHelper {
   public void setGlobal(String key, long millis) {
     if (key == null || millis <= 0) return;
     long now = System.currentTimeMillis();
-    globalCooldowns.put(key.toLowerCase(), new CooldownEntry(now, now + millis));
+    globalCooldowns.put(key.toLowerCase(Locale.ROOT), new CooldownEntry(now, now + millis));
     purgeIfDue(now);
   }
 
   public boolean isGlobalOnCooldown(String key) {
     if (key == null) return false;
-    String normalized = key.toLowerCase();
+    String normalized = key.toLowerCase(Locale.ROOT);
     CooldownEntry entry = globalCooldowns.get(normalized);
     if (entry == null) return false;
     if (entry.isExpired()) {
-      globalCooldowns.remove(normalized);
+      globalCooldowns.remove(normalized, entry);
       return false;
     }
     return true;
@@ -210,10 +222,13 @@ public class CooldownHelper {
 
   public long getGlobalRemainingMillis(String key) {
     if (key == null) return 0;
-    String normalized = key.toLowerCase();
+    String normalized = key.toLowerCase(Locale.ROOT);
     CooldownEntry entry = globalCooldowns.get(normalized);
-    if (entry == null || entry.isExpired()) {
-      globalCooldowns.remove(normalized);
+    if (entry == null) {
+      return 0;
+    }
+    if (entry.isExpired()) {
+      globalCooldowns.remove(normalized, entry);
       return 0;
     }
     return entry.remainingMillis();
@@ -225,7 +240,7 @@ public class CooldownHelper {
 
   public void resetGlobal(String key) {
     if (key == null) return;
-    globalCooldowns.remove(key.toLowerCase());
+    globalCooldowns.remove(key.toLowerCase(Locale.ROOT));
   }
 
   // ==========================================
@@ -238,7 +253,7 @@ public class CooldownHelper {
    */
   public void startActionBarTicker(Player player, String key, String displayName) {
     if (player == null || !player.isOnline()) return;
-    String tickerKey = player.getUniqueId() + ":" + key.toLowerCase();
+    String tickerKey = player.getUniqueId() + ":" + key.toLowerCase(Locale.ROOT);
 
     // Cancel existing ticker if running
     cancelTicker(tickerKey);

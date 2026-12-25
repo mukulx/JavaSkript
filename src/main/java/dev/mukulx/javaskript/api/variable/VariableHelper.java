@@ -2,16 +2,21 @@ package dev.mukulx.javaskript.api.variable;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -22,7 +27,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class VariableHelper {
 
-  private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+  // Whole numbers come back as the Integer or Long that was stored; Gson makes them Doubles
+  private static final Gson GSON =
+      new GsonBuilder()
+          .setPrettyPrinting()
+          .setObjectToNumberStrategy(VariableHelper::readNumber)
+          .create();
+  private static final long SAVE_DELAY_MILLIS = 250;
 
   private final JavaSkriptPlugin plugin;
   private final File persistentFile;
@@ -31,6 +42,52 @@ public class VariableHelper {
   private final AtomicBoolean dirty = new AtomicBoolean(false);
   // Set when an unreadable file could not be moved aside; saving would destroy it
   private volatile boolean savingBlocked;
+
+  private static Number readNumber(JsonReader reader) throws IOException {
+    String text = reader.nextString();
+    if (text.indexOf('.') < 0 && text.indexOf('e') < 0 && text.indexOf('E') < 0) {
+      try {
+        long value = Long.parseLong(text);
+        if (value == (int) value) {
+          return (int) value;
+        }
+        return value;
+      } catch (NumberFormatException ignored) {
+        // Larger than a long
+      }
+    }
+    return Double.valueOf(text);
+  }
+
+  /** The value as the requested type, converting between number types; null if it is not one. */
+  private static <T> T convert(Object value, Class<T> type) {
+    if (value == null || type == null) {
+      return null;
+    }
+    if (type.isInstance(value)) {
+      return type.cast(value);
+    }
+    if (value instanceof Number number) {
+      Object converted = null;
+      if (type == Integer.class) converted = number.intValue();
+      else if (type == Long.class) converted = number.longValue();
+      else if (type == Double.class) converted = number.doubleValue();
+      else if (type == Float.class) converted = number.floatValue();
+      else if (type == Short.class) converted = number.shortValue();
+      else if (type == Byte.class) converted = number.byteValue();
+      return converted != null ? type.cast(converted) : null;
+    }
+    return null;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T> T valueOrDefault(Object value, T defaultValue) {
+    if (value == null) return defaultValue;
+    if (defaultValue == null) return (T) value;
+    Object converted = convert(value, defaultValue.getClass());
+    // Another implementation of the same thing, e.g. a List that was stored as an ArrayList
+    return converted != null ? (T) converted : (T) value;
+  }
 
   public VariableHelper(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -60,23 +117,12 @@ public class VariableHelper {
     return memoryStore.get(key);
   }
 
-  @SuppressWarnings("unchecked")
   public <T> T get(String key, Class<T> type) {
-    Object val = get(key);
-    if (val != null && type.isInstance(val)) {
-      return (T) val;
-    }
-    return null;
+    return convert(get(key), type);
   }
 
-  @SuppressWarnings("unchecked")
   public <T> T get(String key, T defaultValue) {
-    Object val = get(key);
-    if (val == null) return defaultValue;
-    if (defaultValue != null && defaultValue.getClass().isInstance(val)) {
-      return (T) val;
-    }
-    return (T) val;
+    return valueOrDefault(get(key), defaultValue);
   }
 
   public String getString(String key, String defaultValue) {
@@ -159,22 +205,31 @@ public class VariableHelper {
 
   public long increment(String key, long amount) {
     if (key == null) return 0;
-    synchronized (memoryStore) {
-      long current = getLong(key, 0L);
-      long updated = current + amount;
-      memoryStore.put(key, updated);
-      return updated;
-    }
+    // compute() is atomic against set() and remove() as well, not only against other increments
+    return (long) memoryStore.compute(key, (k, current) -> toNumber(current).longValue() + amount);
   }
 
   public double increment(String key, double amount) {
     if (key == null) return 0.0;
-    synchronized (memoryStore) {
-      double current = getDouble(key, 0.0);
-      double updated = current + amount;
-      memoryStore.put(key, updated);
-      return updated;
+    return (double)
+        memoryStore.compute(key, (k, current) -> toNumber(current).doubleValue() + amount);
+  }
+
+  private static Number toNumber(Object value) {
+    if (value instanceof Number number) {
+      return number;
     }
+    if (value instanceof String text) {
+      try {
+        return Long.parseLong(text);
+      } catch (NumberFormatException notWhole) {
+        try {
+          return Double.parseDouble(text);
+        } catch (NumberFormatException ignored) {
+        }
+      }
+    }
+    return 0L;
   }
 
   public long decrement(String key, long amount) {
@@ -225,23 +280,12 @@ public class VariableHelper {
     return persistentStore.get(key);
   }
 
-  @SuppressWarnings("unchecked")
   public <T> T getPersistent(String key, Class<T> type) {
-    Object val = getPersistent(key);
-    if (val != null && type.isInstance(val)) {
-      return (T) val;
-    }
-    return null;
+    return convert(getPersistent(key), type);
   }
 
-  @SuppressWarnings("unchecked")
   public <T> T getPersistent(String key, T defaultValue) {
-    Object val = getPersistent(key);
-    if (val == null) return defaultValue;
-    if (defaultValue != null && defaultValue.getClass().isInstance(val)) {
-      return (T) val;
-    }
-    return (T) val;
+    return valueOrDefault(getPersistent(key), defaultValue);
   }
 
   public String getPersistentString(String key, String defaultValue) {
@@ -295,13 +339,48 @@ public class VariableHelper {
   }
 
   private void savePersistentAsync() {
-    dirty.set(true);
-    java.util.concurrent.CompletableFuture.runAsync(
-        () -> {
-          if (dirty.compareAndSet(true, false)) {
-            savePersistent();
-          }
-        });
+    // One write covers every change made within the delay, instead of one per change
+    if (dirty.compareAndSet(false, true)) {
+      CompletableFuture.delayedExecutor(SAVE_DELAY_MILLIS, TimeUnit.MILLISECONDS)
+          .execute(
+              () -> {
+                if (dirty.compareAndSet(true, false)) {
+                  savePersistent();
+                }
+              });
+    }
+  }
+
+  /** The store as JSON. A value that cannot be written is reported and left out. */
+  private JsonObject serialize() {
+    JsonObject json = new JsonObject();
+    for (Map.Entry<String, Object> entry : persistentStore.entrySet()) {
+      Throwable failure = null;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          json.add(entry.getKey(), GSON.toJsonTree(entry.getValue()));
+          failure = null;
+          break;
+        } catch (ConcurrentModificationException e) {
+          failure = e; // a script is changing this list or map right now
+        } catch (RuntimeException | StackOverflowError e) {
+          failure = e;
+          break;
+        }
+      }
+      if (failure != null && plugin != null) {
+        plugin
+            .getLogger()
+            .warning(
+                "[Variables] '"
+                    + entry.getKey()
+                    + "' cannot be saved ("
+                    + entry.getValue().getClass().getName()
+                    + "). Store text, numbers, lists or maps instead: "
+                    + failure);
+      }
+    }
+    return json;
   }
 
   public synchronized void savePersistent() {
@@ -316,7 +395,7 @@ public class VariableHelper {
     try {
       File tmpFile = new File(persistentFile.getParentFile(), persistentFile.getName() + ".tmp");
       try (FileWriter writer = new FileWriter(tmpFile)) {
-        GSON.toJson(persistentStore, writer);
+        GSON.toJson(serialize(), writer);
       }
 
       try {
@@ -346,6 +425,7 @@ public class VariableHelper {
       Map<String, Object> loaded = GSON.fromJson(reader, type);
       if (loaded != null) {
         persistentStore.clear();
+        loaded.values().removeIf(java.util.Objects::isNull);
         persistentStore.putAll(loaded);
       }
     } catch (Exception e) {
@@ -374,6 +454,7 @@ public class VariableHelper {
    * its thread does not outlive the server.
    */
   public void shutdown() {
+    dirty.set(false); // a delayed save must not write this store after a plugin reload
     savePersistent();
   }
 }
