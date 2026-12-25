@@ -22,6 +22,7 @@ public class PlaceholderHelper {
       java.util.regex.Pattern.compile("[^a-zA-Z0-9_]");
   private final Map<String, BiFunction<OfflinePlayer, String, String>> placeholders;
   private boolean papiAvailable = false;
+  private java.lang.reflect.Method setPlaceholders;
   private Object expansion = null;
 
   public PlaceholderHelper(JavaSkriptPlugin plugin, String scriptName) {
@@ -32,9 +33,12 @@ public class PlaceholderHelper {
 
     // Check if PlaceholderAPI is available
     try {
-      Class.forName("me.clip.placeholderapi.PlaceholderAPI");
+      // Looked up once; parsing runs for every scoreboard line and chat message
+      setPlaceholders =
+          Class.forName("me.clip.placeholderapi.PlaceholderAPI")
+              .getMethod("setPlaceholders", OfflinePlayer.class, String.class);
       papiAvailable = true;
-    } catch (ClassNotFoundException e) {
+    } catch (ReflectiveOperationException e) {
       // PlaceholderAPI not installed
     }
   }
@@ -178,11 +182,7 @@ public class PlaceholderHelper {
     }
 
     try {
-      Class<?> papiClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-      return (String)
-          papiClass
-              .getMethod("setPlaceholders", OfflinePlayer.class, String.class)
-              .invoke(null, player, text);
+      return (String) setPlaceholders.invoke(null, player, text);
     } catch (Exception e) {
       plugin.getLogger().log(Level.WARNING, "[" + scriptName + "] Failed to parse placeholders", e);
       return text;
