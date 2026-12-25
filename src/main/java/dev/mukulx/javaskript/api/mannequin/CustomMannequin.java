@@ -5,6 +5,8 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.MannequinHelper;
+import dev.mukulx.javaskript.util.ScriptErrorFormatter;
+import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import java.util.*;
@@ -12,11 +14,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.EntityEffect;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
@@ -51,8 +56,10 @@ public class CustomMannequin {
   private final JavaSkriptPlugin plugin;
   private final MannequinHelper helper;
   private Location location;
-  private Mannequin entity;
-  private boolean spawned = false;
+  private volatile Mannequin entity;
+  private volatile boolean spawned = false;
+  // Spawned, but the entity went away with its chunk
+  private volatile boolean missing = false;
 
   // Visuals & Display
   private Component customName = null;
@@ -101,6 +108,9 @@ public class CustomMannequin {
 
   // Scoreboard Tags
   private final Set<String> tags = new HashSet<>();
+
+  // PDC values set through pdc(), applied when the entity spawns
+  private final Map<NamespacedKey, Object> data = new LinkedHashMap<>();
 
   public CustomMannequin(JavaSkriptPlugin plugin, MannequinHelper helper, Location location) {
     this.plugin = plugin;
@@ -154,6 +164,7 @@ public class CustomMannequin {
       this.mainHandItem = eq.getItemInMainHand();
       this.offHandItem = eq.getItemInOffHand();
     }
+    this.tags.clear();
     this.tags.addAll(m.getScoreboardTags());
   }
 
@@ -927,7 +938,7 @@ public class CustomMannequin {
   // ==========================================
 
   public CustomMannequin rotation(float yaw, float pitch) {
-    if (spawned && entity != null) {
+    if (spawned && !missing && entity != null) {
       entity.setRotation(yaw, pitch);
       this.location = entity.getLocation();
     } else if (location != null) {
@@ -947,27 +958,38 @@ public class CustomMannequin {
 
   public CustomMannequin lookAt(Location target) {
     if (target == null) return this;
-    Location cur = location != null ? location : (entity != null ? entity.getLocation() : null);
-    if (cur == null || cur.getWorld() == null || !cur.getWorld().equals(target.getWorld())) {
+    Location eyes = location();
+    if (eyes == null || eyes.getWorld() == null || !eyes.getWorld().equals(target.getWorld())) {
       return this;
     }
-    Vector dir = target.toVector().subtract(cur.toVector());
-    if (dir.lengthSquared() < 0.0001) return this;
-    double dx = dir.getX();
-    double dy = dir.getY();
-    double dz = dir.getZ();
-    double distXZ = Math.sqrt(dx * dx + dz * dz);
-    float yaw = (float) Math.toDegrees(-Math.atan2(dx, dz));
-    float pitch = (float) Math.toDegrees(-Math.atan2(dy, distXZ));
-    return rotation(yaw, pitch);
+    eyes.add(0, eyeHeight(), 0);
+    Vector direction = target.toVector().subtract(eyes.toVector());
+    if (direction.lengthSquared() < 0.0001) return this;
+    eyes.setDirection(direction);
+    return rotation(eyes.getYaw(), eyes.getPitch());
   }
 
   public CustomMannequin lookAt(Player player) {
-    return player != null ? lookAt(player.getEyeLocation()) : this;
+    return lookAt((Entity) player);
   }
 
-  public CustomMannequin lookAt(Entity targetEntity) {
-    return targetEntity != null ? lookAt(targetEntity.getLocation()) : this;
+  /** Look at the eyes of a living entity, or at the middle of any other entity. */
+  public CustomMannequin lookAt(Entity target) {
+    if (target == null) return this;
+    return lookAt(
+        target instanceof LivingEntity living
+            ? living.getEyeLocation()
+            : target.getLocation().add(0, target.getHeight() / 2, 0));
+  }
+
+  private double eyeHeight() {
+    if (isSpawned()) return entity.getEyeHeight();
+    return switch (pose) {
+      case SNEAKING -> 1.27;
+      case SWIMMING, FALL_FLYING -> 0.4;
+      case SLEEPING -> 0.2;
+      default -> 1.62;
+    };
   }
 
   public CustomMannequin lookAt(double x, double y, double z) {
@@ -1015,7 +1037,7 @@ public class CustomMannequin {
       try {
         callback.onClick(player, this);
       } catch (Throwable t) {
-        plugin.getLogger().warning("Error executing mannequin click callback: " + t.getMessage());
+        logError("mannequin click callback", t);
       }
     }
   }
@@ -1025,7 +1047,7 @@ public class CustomMannequin {
       try {
         callback.onAttack(player, this);
       } catch (Throwable t) {
-        plugin.getLogger().warning("Error executing mannequin attack callback: " + t.getMessage());
+        logError("mannequin attack callback", t);
       }
     }
   }
@@ -1035,11 +1057,13 @@ public class CustomMannequin {
       try {
         callback.onInteract(player, this, hand);
       } catch (Throwable t) {
-        plugin
-            .getLogger()
-            .warning("Error executing mannequin interact callback: " + t.getMessage());
+        logError("mannequin interact callback", t);
       }
     }
+  }
+
+  private void logError(String context, Throwable t) {
+    ScriptErrorFormatter.log(plugin, helper != null ? helper.getScriptKey() : "api", context, t);
   }
 
   // ==========================================
@@ -1103,28 +1127,42 @@ public class CustomMannequin {
         : Collections.unmodifiableSet(tags);
   }
 
+  /** Store a value on the mannequin. Works before and after {@link #spawn()}. */
   public CustomMannequin pdc(String key, String value) {
-    if (spawned && entity != null && key != null && value != null) {
+    return putData(key, value);
+  }
+
+  /** Store a value on the mannequin. Works before and after {@link #spawn()}. */
+  public CustomMannequin pdc(String key, int value) {
+    return putData(key, value);
+  }
+
+  private CustomMannequin putData(String key, Object value) {
+    if (key != null && value != null) {
       NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
-      entity.getPersistentDataContainer().set(nsKey, PersistentDataType.STRING, value);
+      data.put(nsKey, value);
+      if (spawned && entity != null) {
+        writeData(entity, nsKey, value);
+      }
     }
     return this;
   }
 
-  public CustomMannequin pdc(String key, int value) {
-    if (spawned && entity != null && key != null) {
-      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
-      entity.getPersistentDataContainer().set(nsKey, PersistentDataType.INTEGER, value);
+  private static void writeData(Mannequin target, NamespacedKey key, Object value) {
+    if (value instanceof Integer number) {
+      target.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, number);
+    } else {
+      target.getPersistentDataContainer().set(key, PersistentDataType.STRING, (String) value);
     }
-    return this;
   }
 
   public String getPdcString(String key) {
-    if (spawned && entity != null && key != null) {
-      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
+    if (key == null) return null;
+    NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
+    if (spawned && entity != null) {
       return entity.getPersistentDataContainer().get(nsKey, PersistentDataType.STRING);
     }
-    return null;
+    return data.get(nsKey) instanceof String text ? text : null;
   }
 
   // ==========================================
@@ -1132,7 +1170,7 @@ public class CustomMannequin {
   // ==========================================
 
   public Location location() {
-    return spawned && entity != null
+    return spawned && !missing && entity != null
         ? entity.getLocation()
         : (location != null ? location.clone() : null);
   }
@@ -1148,8 +1186,12 @@ public class CustomMannequin {
   public boolean teleport(Location targetLocation) {
     if (targetLocation == null) return false;
     this.location = targetLocation.clone();
+    if (missing) {
+      relocateMissing();
+      return true;
+    }
     if (spawned && entity != null) {
-      if (dev.mukulx.javaskript.util.ServerUtil.isFolia()) {
+      if (ServerUtil.isFolia()) {
         // Folia rejects sync teleports; the outcome is only known later, use teleportAsync for it
         entity.teleportAsync(targetLocation);
         return true;
@@ -1162,6 +1204,10 @@ public class CustomMannequin {
   public CompletableFuture<Boolean> teleportAsync(Location targetLocation) {
     if (targetLocation == null) return CompletableFuture.completedFuture(false);
     this.location = targetLocation.clone();
+    if (missing) {
+      relocateMissing();
+      return CompletableFuture.completedFuture(true);
+    }
     if (spawned && entity != null) {
       return entity.teleportAsync(targetLocation);
     }
@@ -1174,7 +1220,7 @@ public class CustomMannequin {
 
   /** Spawn this mannequin into the world. */
   public CustomMannequin spawn() {
-    if (spawned && entity != null && entity.isValid()) {
+    if (isSpawned()) {
       return this;
     }
 
@@ -1183,6 +1229,16 @@ public class CustomMannequin {
       return this;
     }
 
+    if (missing) {
+      abandonMissing();
+    }
+    spawnEntity();
+    return this;
+  }
+
+  private void spawnEntity() {
+    // Set when the entity is replaced after its chunk was unloaded
+    Mannequin previous = entity;
     try {
       this.entity =
           location
@@ -1252,9 +1308,18 @@ public class CustomMannequin {
                     for (String tag : tags) {
                       m.addScoreboardTag(tag);
                     }
+
+                    if (previous != null) {
+                      previous
+                          .getPersistentDataContainer()
+                          .copyTo(m.getPersistentDataContainer(), true);
+                    } else {
+                      data.forEach((key, value) -> writeData(m, key, value));
+                    }
                   });
 
       this.spawned = true;
+      this.missing = false;
       MannequinListener.register(this);
       if (helper != null) {
         helper.track(this);
@@ -1262,24 +1327,107 @@ public class CustomMannequin {
     } catch (Throwable t) {
       plugin.getLogger().severe("Failed to spawn Mannequin at " + location + ": " + t.getMessage());
     }
-
-    return this;
   }
 
   /** Remove and despawn the mannequin from the world. */
   public void remove() {
+    Mannequin removed = entity;
+    if (missing) {
+      abandonMissing();
+      removed = null;
+    }
+    release();
+    if (removed != null) {
+      removeEntity(removed);
+    }
+  }
+
+  private void removeEntity(Mannequin target) {
+    try {
+      if (ServerUtil.isFolia() && !Bukkit.isOwnedByCurrentRegion(target)) {
+        // Scripts unload on another thread than the one that owns the entity
+        target.getScheduler().run(plugin, task -> target.remove(), null);
+      } else {
+        target.remove();
+      }
+    } catch (Throwable t) {
+      plugin.debug("Could not remove mannequin entity: " + t.getMessage());
+    }
+  }
+
+  /** Forget the entity without touching it, because it was removed or died. */
+  void release() {
+    spawned = false;
+    missing = false;
     MannequinListener.unregister(this);
     if (helper != null) {
       helper.untrack(this);
     }
-    if (entity != null) {
-      try {
-        entity.remove();
-      } catch (Throwable ignored) {
-      }
-      entity = null;
+    entity = null;
+  }
+
+  // ==========================================
+  // Chunk Unloading
+  // ==========================================
+
+  /**
+   * The entity left the world without being removed for good. A persistent one is saved with its
+   * chunk and returns by itself; any other is gone and has to be spawned again.
+   */
+  void entityLeft() {
+    if (!spawned || entity == null) return;
+    if (entity.getHealth() <= 0) {
+      // Its chunk unloaded during the death animation
+      release();
+      return;
     }
-    spawned = false;
+    missing = true;
+    updatePosition(entity.getLocation());
+    readFromEntity(entity);
+    if (!persistent) {
+      MannequinListener.awaitChunk(this);
+    }
+  }
+
+  /** The entity is back, possibly as a new object: its chunk loaded or it changed worlds. */
+  void entityReturned(Mannequin returned) {
+    if (!spawned) return;
+    MannequinListener.stopAwaiting(this);
+    entity = returned;
+    updatePosition(returned.getLocation());
+    missing = false;
+  }
+
+  /** Take over a position but keep the direction the mannequin was set to face. */
+  private void updatePosition(Location current) {
+    if (location != null) {
+      current.setYaw(location.getYaw());
+      current.setPitch(location.getPitch());
+    }
+    location = current;
+  }
+
+  /** Spawn the mannequin again now that its chunk is loaded. */
+  void restore(World world) {
+    if (!spawned || !missing) return;
+    location.setWorld(world);
+    MannequinListener.unregister(this);
+    spawnEntity();
+  }
+
+  private void abandonMissing() {
+    MannequinListener.stopAwaiting(this);
+    if (persistent) {
+      // Its entity is still saved in the unloaded chunk and has to go when that loads
+      MannequinListener.discardWhenLoaded(getUniqueId());
+    }
+    MannequinListener.unregister(this);
+  }
+
+  private void relocateMissing() {
+    abandonMissing();
+    MannequinListener.awaitChunk(this);
+    MannequinListener.restoreIfLoaded(plugin, this);
   }
 
   /** Alias for {@link #remove()}. */
@@ -1288,7 +1436,7 @@ public class CustomMannequin {
   }
 
   public boolean isSpawned() {
-    return spawned && entity != null && entity.isValid();
+    return spawned && !missing && entity != null && entity.isValid();
   }
 
   public boolean isValid() {

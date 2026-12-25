@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.api;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.mannequin.CustomMannequin;
+import dev.mukulx.javaskript.api.mannequin.MannequinListener;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
@@ -67,7 +68,12 @@ public class MannequinHelper {
     }
     CustomMannequin custom = new CustomMannequin(plugin, this, entity);
     track(custom);
+    MannequinListener.registerWrapped(custom);
     return custom;
+  }
+
+  public String getScriptKey() {
+    return scriptKey;
   }
 
   /** Track an active mannequin for automatic script cleanup. */

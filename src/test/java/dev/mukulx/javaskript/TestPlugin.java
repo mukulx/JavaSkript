@@ -22,6 +22,7 @@ public final class TestPlugin {
     when(plugin.getLogger()).thenReturn(Logger.getLogger("JavaSkriptTest"));
     when(plugin.getServer()).thenReturn(server);
     when(plugin.getName()).thenReturn("JavaSkript");
+    when(plugin.namespace()).thenReturn("javaskript");
     when(plugin.isEnabled()).thenReturn(true);
     when(server.getPluginManager()).thenReturn(pluginManager);
     when(pluginManager.getPlugins()).thenReturn(new Plugin[0]);
