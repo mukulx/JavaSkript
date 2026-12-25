@@ -5,6 +5,7 @@ import dev.mukulx.javaskript.util.ServerUtil;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -30,6 +31,7 @@ public class Hologram {
   private double lineSpacing = 0.28;
   private final List<HologramLine> lines = new ArrayList<>();
   private boolean spawned = false;
+  private Consumer<Display> spawnHook = null;
 
   // Defaults applied to new lines
   private Display.Billboard defaultBillboard = Display.Billboard.CENTER;
@@ -376,6 +378,12 @@ public class Hologram {
     return this;
   }
 
+  /** Configure every display entity of this hologram, each time one is spawned. */
+  public Hologram onSpawn(Consumer<Display> hook) {
+    this.spawnHook = hook;
+    return this;
+  }
+
   /** Auto-update dynamic text lines every {@code ticks}. */
   public Hologram updateInterval(long ticks) {
     stopUpdateTask();
@@ -432,7 +440,7 @@ public class Hologram {
     for (HologramLine line : lines) {
       Location lineLoc = location.clone();
       lineLoc.setY(currentY);
-      line.spawn(lineLoc);
+      spawnLine(line, lineLoc);
       currentY -= (line.getHeight() + lineSpacing);
     }
     return this;
@@ -496,9 +504,16 @@ public class Hologram {
       if (line.isSpawned()) {
         line.teleport(lineLoc);
       } else {
-        line.spawn(lineLoc);
+        spawnLine(line, lineLoc);
       }
       currentY -= (line.getHeight() + lineSpacing);
+    }
+  }
+
+  private void spawnLine(HologramLine line, Location at) {
+    line.spawn(at);
+    if (spawnHook != null && line.getEntity() != null) {
+      spawnHook.accept(line.getEntity());
     }
   }
 

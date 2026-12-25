@@ -2958,7 +2958,59 @@ mannequin.onInteract((player, target, hand) -> {
 });
 ```
 
-### 8. Querying & Lifecycle Management
+### 8. Conversations
+
+`talk` says one line after another when the NPC is clicked. Clicking again skips to the next line. `Conversation` adds answers the player clicks in chat:
+```java
+npc.talk("Hello!", "Nice weather today.");
+
+npc.talk(
+    Conversation.say("Hello!", "Do you need a quest?")
+        .answer("Yes", (player, m) -> startQuest(player))
+        .answer("What kind?", Conversation.say("Ten zombies. Come back when you are ready."))
+        .answer("No"));
+```
+Every player has their own conversation. It ends when they walk more than 10 blocks away or do not answer for a minute.
+
+### 9. Commands & Click Cooldown
+
+```java
+npc.command("shop open");                       // Run by the player who clicks
+npc.consoleCommand("give {player} diamond 1");  // Run by the console
+npc.clickCooldown(2);                           // Seconds between right-clicks, per player
+```
+
+### 10. Looking & Walking
+
+```java
+npc.lookAtPlayers(8);          // Face the nearest player within 8 blocks
+npc.walkSpeed(2.5);            // Blocks per second
+npc.walk(point1, point2);      // Patrol between points; stops while players are near or talking
+npc.walkTo(point, m -> m.talk("Here we are!")); // Walk once, then run an action
+npc.stopWalking();
+```
+Mannequins walk in straight lines and step up or down blocks, but do not find a way around walls. Add a point at every corner. A patrol only waits for nearby players if `lookAtPlayers` is on.
+
+### 11. Text Above the Name
+
+```java
+npc.hologram("<gold>SHOP", "<gray>Open 24/7");
+npc.getHologram().backgroundColor(Color.BLACK); // Further styling
+npc.hologram();                                 // Remove it
+```
+
+### 12. Per-Player Visibility
+
+```java
+npc.visibleTo(player);   // Only visible to this player; call again to add more
+npc.hideFrom(player);
+npc.visibleToAll();
+```
+Players keep what they can see when they rejoin.
+
+### 13. Querying & Lifecycle Management
+
+NPCs come back when their chunk loads again. On Folia, create and change an NPC on the thread that owns its location, for example from an event at that place or with `Bukkit.getRegionScheduler()`; `remove()` works from anywhere.
 
 All mannequins spawned by a script are tracked and automatically removed when the script unloads or reloads:
 ```java

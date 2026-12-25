@@ -1,6 +1,7 @@
 package examples;
 
 import dev.mukulx.javaskript.api.MannequinHelper;
+import dev.mukulx.javaskript.api.mannequin.Conversation;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
@@ -20,6 +21,7 @@ import org.bukkit.entity.Pose;
  *   <li>Custom description lines appearing below the name tag
  *   <li>Pose locking (standing, crouching, sleeping, swimming, gliding)
  *   <li>Equipment, skin layer toggles, and immovable physics
+ *   <li>Patrolling, looking at players and conversations with answers
  *   <li>Automatic cleanup on script reload/unload
  * </ul>
  */
@@ -44,6 +46,7 @@ public class MannequinExample implements CommandExecutor {
               + " statue <pose> §7- Spawn a statue (standing, sneaking, swimming, sleeping, gliding)");
       player.sendMessage(
           "§e/" + label + " skin <name> §7- Spawn a mannequin with a specific player's skin");
+      player.sendMessage("§e/" + label + " guard §7- Spawn a patrolling guard you can talk to");
       player.sendMessage("§e/" + label + " clear §7- Remove all mannequins spawned by this script");
       return true;
     }
@@ -114,6 +117,24 @@ public class MannequinExample implements CommandExecutor {
         String skinName = args.length > 1 ? args[1] : "Steve";
         mannequins.spawn(loc, "<yellow>" + skinName + "</yellow>", skinName);
         player.sendMessage("§aSpawned mannequin with skin: §e" + skinName);
+      }
+      case "guard" -> {
+        mannequins
+            .create(loc)
+            .name("<aqua>Guard</aqua>")
+            .hologram("<gold>Town Watch")
+            .skin(player)
+            .mainHandItem(Material.IRON_SWORD)
+            .lookAtPlayers(5)
+            .walk(loc.clone().add(8, 0, 0), loc)
+            .talk(
+                Conversation.say("Halt!", "What brings you here?")
+                    .answer("Just visiting", Conversation.say("Then enjoy your stay."))
+                    .answer("Trouble!", (p, guard) -> guard.swingMainHand())
+                    .answer("Nothing"))
+            .spawn();
+
+        player.sendMessage("§aSpawned a patrolling guard! Come close and right-click.");
       }
       case "clear" -> {
         int count = mannequins.getAll().size();

@@ -20,6 +20,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
@@ -256,7 +258,18 @@ public class MannequinListener implements Listener {
   }
 
   @EventHandler(priority = EventPriority.MONITOR)
-  public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
-    LAST_CLICK.remove(event.getPlayer().getUniqueId());
+  public void onJoin(PlayerJoinEvent event) {
+    for (CustomMannequin custom : REGISTRY.values()) {
+      custom.playerJoined(event.getPlayer());
+    }
+  }
+
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void onQuit(PlayerQuitEvent event) {
+    UUID player = event.getPlayer().getUniqueId();
+    LAST_CLICK.remove(player);
+    for (CustomMannequin custom : REGISTRY.values()) {
+      custom.playerLeft(player);
+    }
   }
 }

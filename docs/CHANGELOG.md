@@ -2,6 +2,19 @@
 
 All notable changes to JavaSkript are documented in GitHub Releases.
 
+## [Unreleased]
+
+### Features
+- **NPC behavior:** Mannequins can hold conversations with clickable answers (`talk`), look at nearby players (`lookAtPlayers`), patrol or walk to a point (`walk`, `walkTo`), show text above their name (`hologram`), run commands on click (`command`, `consoleCommand`), limit clicks (`clickCooldown`) and be shown to certain players only (`visibleTo`, `hideFrom`).
+- `Hologram.onSpawn` configures the display entities of a hologram each time they spawn.
+
+### Bug Fixes
+- Mannequins come back and stay clickable after their chunk was unloaded, and one removed while its chunk is unloaded no longer returns.
+- `lookAt` aims from eye to eye instead of tilting the head too far up.
+- `pdc` values set before `spawn()` are kept.
+- Click handlers work on mannequins from `wrap`, and an error in a handler shows the script line.
+- Mannequins are removed on Folia when their script unloads.
+
 ## [2.1.1] - 2026-12-25
 
 ### Performance

@@ -5,12 +5,15 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.MannequinHelper;
+import dev.mukulx.javaskript.api.hologram.Hologram;
 import dev.mukulx.javaskript.util.ScriptErrorFormatter;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
@@ -111,6 +114,16 @@ public class CustomMannequin {
 
   // PDC values set through pdc(), applied when the entity spawns
   private final Map<NamespacedKey, Object> data = new LinkedHashMap<>();
+
+  // Behavior
+  private final MannequinMotion motion = new MannequinMotion(this);
+  private final MannequinVisibility visibility = new MannequinVisibility();
+  private final Map<UUID, Long> clickableAgain = new ConcurrentHashMap<>();
+  private volatile long clickCooldownMillis = 0;
+  private volatile ConversationRunner conversation;
+  private volatile Hologram hologram;
+  private String[] hologramLines = {};
+  private ScheduledTask motionTask;
 
   public CustomMannequin(JavaSkriptPlugin plugin, MannequinHelper helper, Location location) {
     this.plugin = plugin;
@@ -223,6 +236,7 @@ public class CustomMannequin {
     this.description = text;
     if (spawned && entity != null) {
       entity.setDescription(text);
+      moveHologram();
     }
     return this;
   }
@@ -400,6 +414,7 @@ public class CustomMannequin {
     this.pose = pose != null ? pose : Pose.STANDING;
     if (spawned && entity != null) {
       entity.setPose(this.pose, true);
+      moveHologram();
     }
     return this;
   }
@@ -1032,38 +1047,395 @@ public class CustomMannequin {
     return this;
   }
 
-  public void handleClick(Player player) {
-    for (MannequinClickCallback callback : clickCallbacks) {
-      try {
-        callback.onClick(player, this);
-      } catch (Throwable t) {
-        logError("mannequin click callback", t);
-      }
+  /** Seconds a player has to wait between two right-clicks. Clicks in between are ignored. */
+  public CustomMannequin clickCooldown(double seconds) {
+    this.clickCooldownMillis = Math.max(0, Math.round(seconds * 1000));
+    clickableAgain.clear();
+    return this;
+  }
+
+  /** Let the player who clicks run a command. {@code {player}} becomes their name. */
+  public CustomMannequin command(String command) {
+    String line = withoutSlash(command);
+    return onClick((player, npc) -> player.performCommand(fillIn(line, player)));
+  }
+
+  /** Run a command as the console on click. {@code {player}} becomes the player's name. */
+  public CustomMannequin consoleCommand(String command) {
+    String line = withoutSlash(command);
+    return onClick(
+        (player, npc) -> {
+          String filled = fillIn(line, player);
+          ServerUtil.runSync(
+              plugin, () -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), filled));
+        });
+  }
+
+  private static String withoutSlash(String command) {
+    if (command == null || command.isBlank()) {
+      throw new IllegalArgumentException("Command cannot be empty");
     }
+    return command.startsWith("/") ? command.substring(1) : command;
+  }
+
+  private static String fillIn(String command, Player player) {
+    return command.replace("{player}", player.getName());
+  }
+
+  public void handleClick(Player player) {
+    if (isCoolingDown(player.getUniqueId())) {
+      return;
+    }
+    for (MannequinClickCallback callback : clickCallbacks) {
+      guard("mannequin click callback", () -> callback.onClick(player, this));
+    }
+    ConversationRunner talking = conversation;
+    if (talking != null) {
+      guard("mannequin conversation", () -> talking.click(player));
+    }
+  }
+
+  private boolean isCoolingDown(UUID player) {
+    long cooldown = clickCooldownMillis;
+    if (cooldown == 0) {
+      return false;
+    }
+    long now = System.currentTimeMillis();
+    Long until = clickableAgain.get(player);
+    if (until != null && now < until) {
+      return true;
+    }
+    clickableAgain.put(player, now + cooldown);
+    return false;
   }
 
   public void handleAttack(Player player) {
     for (MannequinAttackCallback callback : attackCallbacks) {
-      try {
-        callback.onAttack(player, this);
-      } catch (Throwable t) {
-        logError("mannequin attack callback", t);
-      }
+      guard("mannequin attack callback", () -> callback.onAttack(player, this));
     }
   }
 
   public void handleInteract(Player player, EquipmentSlot hand) {
     for (MannequinInteractCallback callback : interactCallbacks) {
-      try {
-        callback.onInteract(player, this, hand);
-      } catch (Throwable t) {
-        logError("mannequin interact callback", t);
-      }
+      guard("mannequin interact callback", () -> callback.onInteract(player, this, hand));
     }
   }
 
-  private void logError(String context, Throwable t) {
-    ScriptErrorFormatter.log(plugin, helper != null ? helper.getScriptKey() : "api", context, t);
+  /** Run script code so that an error is reported instead of reaching the server. */
+  void guard(String context, Runnable action) {
+    try {
+      action.run();
+    } catch (Throwable t) {
+      ScriptErrorFormatter.log(plugin, helper != null ? helper.getScriptKey() : "api", context, t);
+    }
+  }
+
+  // ==========================================
+  // Conversations
+  // ==========================================
+
+  /** Say these lines one after another when clicked. */
+  public CustomMannequin talk(String... lines) {
+    return talk(Conversation.say(lines));
+  }
+
+  /** Hold a conversation when clicked. Pass null to stop talking. */
+  public CustomMannequin talk(Conversation conversation) {
+    ConversationRunner previous = this.conversation;
+    this.conversation =
+        conversation == null ? null : new ConversationRunner(this, helper.getChat(), conversation);
+    if (previous != null) {
+      previous.endAll();
+    }
+    return this;
+  }
+
+  /** Check if at least one player is in a conversation with this mannequin. */
+  public boolean isTalking() {
+    ConversationRunner talking = conversation;
+    return talking != null && talking.isActive();
+  }
+
+  // ==========================================
+  // Looking & Walking
+  // ==========================================
+
+  /**
+   * Keep facing the nearest player within a radius, and turn back once nobody is around. A
+   * patrolling mannequin also stops while somebody is that close. 0 turns it off.
+   */
+  public CustomMannequin lookAtPlayers(double radius) {
+    motion.lookRadius(radius);
+    startMotion();
+    return this;
+  }
+
+  /**
+   * Patrol between points until {@link #stopWalking()}. With a single point, the mannequin walks
+   * back and forth between it and where it stands now.
+   *
+   * <p>Mannequins walk in straight lines and step up or down blocks, but do not look for a way
+   * around walls. Add a point at every corner.
+   */
+  public CustomMannequin walk(Location... points) {
+    List<Location> path = copyPath(points);
+    if (path.size() == 1) {
+      path.add(0, location());
+    }
+    motion.follow(List.copyOf(path), true, null);
+    startMotion();
+    return this;
+  }
+
+  /** Walk to a point once and stay there. */
+  public CustomMannequin walkTo(Location target) {
+    return walkTo(target, null);
+  }
+
+  /** Walk to a point once, then run an action. Unlike a patrol, this never waits for players. */
+  public CustomMannequin walkTo(Location target, Consumer<CustomMannequin> onArrive) {
+    motion.follow(
+        copyPath(target),
+        false,
+        () -> {
+          if (onArrive != null) {
+            guard("mannequin walk callback", () -> onArrive.accept(this));
+          }
+        });
+    startMotion();
+    return this;
+  }
+
+  private List<Location> copyPath(Location... points) {
+    if (points == null || points.length == 0) {
+      throw new IllegalArgumentException("Walking needs at least one point");
+    }
+    List<Location> copies = new ArrayList<>();
+    for (Location point : points) {
+      if (point == null || point.getWorld() == null) {
+        throw new IllegalArgumentException("Every point to walk to needs a world");
+      }
+      copies.add(point.clone());
+    }
+    return copies;
+  }
+
+  /** Walking speed in blocks per second. Default is 2.5; players walk at about 4.3. */
+  public CustomMannequin walkSpeed(double blocksPerSecond) {
+    motion.speed(blocksPerSecond);
+    return this;
+  }
+
+  public CustomMannequin stopWalking() {
+    motion.stop();
+    return this;
+  }
+
+  public boolean isWalking() {
+    return motion.isWalking();
+  }
+
+  /** Where the mannequin stands and faces when it is not looking at anybody. */
+  Location home() {
+    return location;
+  }
+
+  void moveTo(Mannequin target, Location next) {
+    location = next;
+    if (ServerUtil.isFolia()) {
+      target.teleportAsync(next);
+    } else {
+      target.teleport(next);
+    }
+    moveHologram();
+  }
+
+  private synchronized void startMotion() {
+    Mannequin ticked = entity;
+    if (motionTask != null || !spawned || missing || ticked == null || !motion.isActive()) {
+      return;
+    }
+    // Follows the entity between regions on Folia, and ends by itself when the entity is gone
+    motionTask =
+        ticked
+            .getScheduler()
+            .runAtFixedRate(plugin, task -> tickMotion(ticked), this::forgetMotionTask, 1L, 1L);
+  }
+
+  private void tickMotion(Mannequin ticked) {
+    if (ticked != entity || !motion.isActive()) {
+      stopMotion();
+      startMotion();
+      return;
+    }
+    try {
+      motion.tick(ticked);
+    } catch (Throwable t) {
+      // Would fail again every tick
+      motion.stop();
+      motion.lookRadius(0);
+      stopMotion();
+      guard(
+          "mannequin movement",
+          () -> {
+            throw t;
+          });
+    }
+  }
+
+  private synchronized void stopMotion() {
+    if (motionTask != null) {
+      motionTask.cancel();
+      motionTask = null;
+    }
+  }
+
+  private synchronized void forgetMotionTask() {
+    motionTask = null;
+  }
+
+  // ==========================================
+  // Hologram
+  // ==========================================
+
+  /** Show lines of text above the name. They follow the mannequin. No lines remove the text. */
+  public CustomMannequin hologram(String... lines) {
+    removeHologram();
+    hologramLines = lines != null ? lines.clone() : new String[0];
+    if (spawned && !missing) {
+      spawnHologram();
+    }
+    return this;
+  }
+
+  /** The hologram above the name for further styling, or null without one. */
+  public Hologram getHologram() {
+    return hologram;
+  }
+
+  private void spawnHologram() {
+    if (hologramLines.length == 0) return;
+    Hologram created = new Hologram(plugin, location()).lineSpacing(0);
+    for (String line : hologramLines) {
+      created.line(line);
+    }
+    created.onSpawn(
+        display -> {
+          display.setTeleportDuration(2);
+          visibility.applyTo(plugin, display);
+        });
+    hologram = created;
+    created.teleport(aboveName(created));
+    created.spawn();
+  }
+
+  private void removeHologram() {
+    Hologram removed = hologram;
+    hologram = null;
+    if (removed != null) {
+      runAt(removed.getLocation(), removed::remove);
+    }
+  }
+
+  private void moveHologram() {
+    Hologram moved = hologram;
+    if (moved != null) {
+      moved.teleport(aboveName(moved));
+    }
+  }
+
+  private Location aboveName(Hologram text) {
+    // The name floats half a block above the head, and the description pushes it up
+    double y = (isSpawned() ? entity.getHeight() : 1.8) + 0.8 + (description != null ? 0.27 : 0);
+    // Lines are placed downwards from the hologram's location
+    for (int i = 1; i < text.getLines().size(); i++) {
+      y += text.getLines().get(i).getHeight();
+    }
+    Location above = location();
+    above.setRotation(0, 0);
+    return above.add(0, y, 0);
+  }
+
+  // ==========================================
+  // Visibility per Player
+  // ==========================================
+
+  /** Show the mannequin only to these players, plus any added by calling this again. */
+  public CustomMannequin visibleTo(Player... players) {
+    visibility.hideByDefault(true);
+    for (Player player : players) {
+      visibility.show(player.getUniqueId());
+    }
+    applyVisibility();
+    return this;
+  }
+
+  /** Hide the mannequin from these players. */
+  public CustomMannequin hideFrom(Player... players) {
+    for (Player player : players) {
+      visibility.hide(player.getUniqueId());
+      refreshVisibility(player);
+    }
+    return this;
+  }
+
+  /** Show the mannequin to everyone again. */
+  public CustomMannequin visibleToAll() {
+    List<Player> hidden = new ArrayList<>();
+    for (Player player : Bukkit.getOnlinePlayers()) {
+      if (!visibility.canSee(player.getUniqueId())) {
+        hidden.add(player);
+      }
+    }
+    // Passing through "hidden" forgets every single exception
+    visibility.hideByDefault(true);
+    visibility.hideByDefault(false);
+    applyVisibility();
+    hidden.forEach(this::refreshVisibility);
+    return this;
+  }
+
+  public boolean isVisibleTo(Player player) {
+    return player != null && visibility.canSee(player.getUniqueId());
+  }
+
+  private void applyVisibility() {
+    for (Entity part : parts()) {
+      visibility.applyTo(plugin, part);
+    }
+  }
+
+  private void refreshVisibility(Player player) {
+    for (Entity part : parts()) {
+      visibility.applyTo(plugin, part, player);
+    }
+  }
+
+  private List<Entity> parts() {
+    List<Entity> parts = new ArrayList<>();
+    if (spawned && !missing && entity != null) {
+      parts.add(entity);
+      Hologram text = hologram;
+      if (text != null) {
+        parts.addAll(text.getEntities());
+      }
+    }
+    return parts;
+  }
+
+  /** The server forgets who sees what when a player leaves. */
+  void playerJoined(Player player) {
+    if (visibility.isException(player.getUniqueId())) {
+      refreshVisibility(player);
+    }
+  }
+
+  void playerLeft(UUID player) {
+    clickableAgain.remove(player);
+    ConversationRunner talking = conversation;
+    if (talking != null) {
+      talking.end(player);
+    }
   }
 
   // ==========================================
@@ -1193,10 +1565,12 @@ public class CustomMannequin {
     if (spawned && entity != null) {
       if (ServerUtil.isFolia()) {
         // Folia rejects sync teleports; the outcome is only known later, use teleportAsync for it
-        entity.teleportAsync(targetLocation);
+        teleportAsync(targetLocation);
         return true;
       }
-      return entity.teleport(targetLocation);
+      boolean teleported = entity.teleport(targetLocation);
+      moveHologram();
+      return teleported;
     }
     return true;
   }
@@ -1209,6 +1583,10 @@ public class CustomMannequin {
       return CompletableFuture.completedFuture(true);
     }
     if (spawned && entity != null) {
+      Hologram text = hologram;
+      if (text != null) {
+        runAt(targetLocation, () -> text.teleport(aboveName(text)));
+      }
       return entity.teleportAsync(targetLocation);
     }
     return CompletableFuture.completedFuture(true);
@@ -1304,6 +1682,8 @@ public class CustomMannequin {
                       if (offHandItem != null) eq.setItemInOffHand(offHandItem);
                     }
 
+                    visibility.applyTo(plugin, m);
+
                     // Scoreboard tags
                     for (String tag : tags) {
                       m.addScoreboardTag(tag);
@@ -1324,6 +1704,13 @@ public class CustomMannequin {
       if (helper != null) {
         helper.track(this);
       }
+      startMotion();
+      // Kept while the chunk was unloaded, where it takes care of itself
+      if (hologram == null) {
+        spawnHologram();
+      } else {
+        moveHologram();
+      }
     } catch (Throwable t) {
       plugin.getLogger().severe("Failed to spawn Mannequin at " + location + ": " + t.getMessage());
     }
@@ -1339,6 +1726,14 @@ public class CustomMannequin {
     release();
     if (removed != null) {
       removeEntity(removed);
+    }
+  }
+
+  private void runAt(Location at, Runnable action) {
+    if (ServerUtil.isFolia() && at != null && !Bukkit.isOwnedByCurrentRegion(at)) {
+      Bukkit.getRegionScheduler().run(plugin, at, task -> action.run());
+    } else {
+      action.run();
     }
   }
 
@@ -1359,6 +1754,12 @@ public class CustomMannequin {
   void release() {
     spawned = false;
     missing = false;
+    stopMotion();
+    removeHologram();
+    ConversationRunner talking = conversation;
+    if (talking != null) {
+      talking.endAll();
+    }
     MannequinListener.unregister(this);
     if (helper != null) {
       helper.untrack(this);
@@ -1382,6 +1783,7 @@ public class CustomMannequin {
       return;
     }
     missing = true;
+    stopMotion();
     updatePosition(entity.getLocation());
     readFromEntity(entity);
     if (!persistent) {
@@ -1396,6 +1798,9 @@ public class CustomMannequin {
     entity = returned;
     updatePosition(returned.getLocation());
     missing = false;
+    visibility.applyTo(plugin, returned);
+    stopMotion();
+    startMotion();
   }
 
   /** Take over a position but keep the direction the mannequin was set to face. */
