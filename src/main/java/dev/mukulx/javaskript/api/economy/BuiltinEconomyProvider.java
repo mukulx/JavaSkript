@@ -11,6 +11,7 @@ import java.util.logging.Level;
 /** High-performance, persistent SQLite-backed built-in Economy provider. */
 public class BuiltinEconomyProvider implements EconomyProvider {
 
+  // DecimalFormat is not thread-safe; use only through formatNumber
   private static final DecimalFormat FORMAT = new DecimalFormat("#,##0.00");
   private static final DecimalFormat SHORT_FORMAT = new DecimalFormat("#,##0.#");
 
@@ -161,7 +162,11 @@ public class BuiltinEconomyProvider implements EconomyProvider {
     }
 
     try {
-      double newBalance = loadBalance(uuid) + amount;
+      double current = loadBalance(uuid);
+      double newBalance = current + amount;
+      if (!Double.isFinite(newBalance)) {
+        return EconomyResult.fail("Balance would be too large", current);
+      }
       storeBalance(uuid, newBalance);
       return EconomyResult.success(amount, newBalance);
     } catch (SQLException e) {
@@ -207,7 +212,7 @@ public class BuiltinEconomyProvider implements EconomyProvider {
   }
 
   @Override
-  public List<Map.Entry<UUID, Double>> getTopBalances(int limit) {
+  public synchronized List<Map.Entry<UUID, Double>> getTopBalances(int limit) {
     List<Map.Entry<UUID, Double>> top = new ArrayList<>();
     try {
       Connection conn = getConnection();
@@ -231,27 +236,33 @@ public class BuiltinEconomyProvider implements EconomyProvider {
 
   @Override
   public String format(double amount) {
-    return symbol + FORMAT.format(amount);
+    return symbol + formatNumber(FORMAT, amount);
   }
 
   @Override
   public String formatShort(double amount) {
     if (amount >= 1_000_000_000_000L) {
-      return symbol + SHORT_FORMAT.format(amount / 1_000_000_000_000.0) + "T";
+      return symbol + formatNumber(SHORT_FORMAT, amount / 1_000_000_000_000.0) + "T";
     }
     if (amount >= 1_000_000_000L) {
-      return symbol + SHORT_FORMAT.format(amount / 1_000_000_000.0) + "B";
+      return symbol + formatNumber(SHORT_FORMAT, amount / 1_000_000_000.0) + "B";
     }
     if (amount >= 1_000_000L) {
-      return symbol + SHORT_FORMAT.format(amount / 1_000_000.0) + "M";
+      return symbol + formatNumber(SHORT_FORMAT, amount / 1_000_000.0) + "M";
     }
     if (amount >= 1_000L) {
-      return symbol + SHORT_FORMAT.format(amount / 1_000.0) + "k";
+      return symbol + formatNumber(SHORT_FORMAT, amount / 1_000.0) + "k";
     }
     return format(amount);
   }
 
-  public void close() {
+  private static String formatNumber(DecimalFormat format, double amount) {
+    synchronized (format) {
+      return format.format(amount);
+    }
+  }
+
+  public synchronized void close() {
     try {
       if (connection != null && !connection.isClosed()) {
         connection.close();

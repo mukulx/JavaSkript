@@ -180,17 +180,24 @@ public class VaultEconomyProvider implements EconomyProvider {
   public String formatShort(double amount) {
     String sym = getCurrencySymbol();
     if (amount >= 1_000_000_000_000L) {
-      return sym + SHORT_FORMAT.format(amount / 1_000_000_000_000.0) + "T";
+      return sym + formatNumber(amount / 1_000_000_000_000.0) + "T";
     }
     if (amount >= 1_000_000_000L) {
-      return sym + SHORT_FORMAT.format(amount / 1_000_000_000.0) + "B";
+      return sym + formatNumber(amount / 1_000_000_000.0) + "B";
     }
     if (amount >= 1_000_000L) {
-      return sym + SHORT_FORMAT.format(amount / 1_000_000.0) + "M";
+      return sym + formatNumber(amount / 1_000_000.0) + "M";
     }
     if (amount >= 1_000L) {
-      return sym + SHORT_FORMAT.format(amount / 1_000.0) + "k";
+      return sym + formatNumber(amount / 1_000.0) + "k";
     }
     return format(amount);
+  }
+
+  // DecimalFormat is not thread-safe
+  private static String formatNumber(double amount) {
+    synchronized (SHORT_FORMAT) {
+      return SHORT_FORMAT.format(amount);
+    }
   }
 }

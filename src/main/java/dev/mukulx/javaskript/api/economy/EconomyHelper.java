@@ -27,7 +27,7 @@ public class EconomyHelper {
 
   private final JavaSkriptPlugin plugin;
   private final Map<String, EconomyProvider> customCurrencies;
-  private EconomyProvider primaryProvider;
+  private volatile EconomyProvider primaryProvider;
   private BuiltinEconomyProvider builtinProvider;
   private volatile EconomyProvider overrideProvider;
   // Object, not JavaSkriptVaultHook: Vault is optional and must not be needed to load this class
@@ -94,7 +94,8 @@ public class EconomyHelper {
 
   private void initProvider() {
     boolean isConfigEnabled = plugin.getConfig().getBoolean("modules.economy.enabled", false);
-    String mode = plugin.getConfig().getString("modules.economy.mode", "vault").toLowerCase();
+    String mode =
+        plugin.getConfig().getString("modules.economy.mode", "vault").toLowerCase(Locale.ROOT);
 
     if (!isConfigEnabled || "disabled".equals(mode)) {
       this.enabled = false;
@@ -202,7 +203,8 @@ public class EconomyHelper {
     }
     if (enabled && primaryProvider instanceof DisabledEconomyProvider) {
       // Lazy attempt to hook Vault if an external economy plugin registered after startup
-      String mode = plugin.getConfig().getString("modules.economy.mode", "vault").toLowerCase();
+      String mode =
+          plugin.getConfig().getString("modules.economy.mode", "vault").toLowerCase(Locale.ROOT);
       if ("vault".equals(mode) || "auto".equals(mode)) {
         if (hookVault()) {
           plugin.getLogger().info("Successfully hooked into " + primaryProvider.getName());
@@ -224,14 +226,14 @@ public class EconomyHelper {
   /** Register a custom currency provider (e.g. "gems", "tokens", "credits"). */
   public void registerCurrency(String name, EconomyProvider provider) {
     if (name != null && provider != null) {
-      customCurrencies.put(name.toLowerCase(), provider);
+      customCurrencies.put(name.toLowerCase(Locale.ROOT), provider);
       plugin.getLogger().info("Registered custom currency: " + name);
     }
   }
 
   /** Remove a registered currency. Returns whether one was registered under that name. */
   public boolean unregisterCurrency(String name) {
-    return name != null && customCurrencies.remove(name.toLowerCase()) != null;
+    return name != null && customCurrencies.remove(name.toLowerCase(Locale.ROOT)) != null;
   }
 
   /** Names of every registered currency, lower case. */
@@ -242,7 +244,7 @@ public class EconomyHelper {
   /** Access a specific currency provider by name. Returns empty if not registered. */
   public Optional<EconomyProvider> currency(String name) {
     if (name == null) return Optional.empty();
-    return Optional.ofNullable(customCurrencies.get(name.toLowerCase()));
+    return Optional.ofNullable(customCurrencies.get(name.toLowerCase(Locale.ROOT)));
   }
 
   // ==========================================
@@ -326,7 +328,9 @@ public class EconomyHelper {
           "Failed to deposit to recipient: " + depositResult.getErrorMessage(), getBalance(from));
     }
 
-    return EconomyResult.success(amount, withdrawResult.getBalance());
+    // Read again when paying oneself: the deposit changed the balance the withdrawal reported
+    boolean toSelf = from.getUniqueId().equals(to.getUniqueId());
+    return EconomyResult.success(amount, toSelf ? getBalance(from) : withdrawResult.getBalance());
   }
 
   /** Format amount with currency symbol (e.g. "$1,500.00"). */
