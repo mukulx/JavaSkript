@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import java.io.File;
 import java.util.logging.Logger;
 import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 
@@ -23,6 +24,7 @@ public final class TestPlugin {
     when(plugin.getServer()).thenReturn(server);
     when(plugin.getName()).thenReturn("JavaSkript");
     when(plugin.namespace()).thenReturn("javaskript");
+    when(plugin.getConfig()).thenReturn(new YamlConfiguration());
     when(plugin.isEnabled()).thenReturn(true);
     when(server.getPluginManager()).thenReturn(pluginManager);
     when(pluginManager.getPlugins()).thenReturn(new Plugin[0]);

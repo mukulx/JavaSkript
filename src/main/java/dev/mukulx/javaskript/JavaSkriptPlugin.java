@@ -1,7 +1,10 @@
 package dev.mukulx.javaskript;
 
 import dev.mukulx.javaskript.api.JavaSkriptAPI;
+import dev.mukulx.javaskript.api.data.PlayerData;
+import dev.mukulx.javaskript.api.data.PlayerDataStore;
 import dev.mukulx.javaskript.api.gui.GUIManager;
+import dev.mukulx.javaskript.api.sidebar.SidebarManager;
 import dev.mukulx.javaskript.command.DynamicCommandRegistry;
 import dev.mukulx.javaskript.command.JavaSkriptCommand;
 import dev.mukulx.javaskript.dependency.DependencyManager;
@@ -20,6 +23,8 @@ public final class JavaSkriptPlugin extends JavaPlugin {
 
   private static JavaSkriptPlugin instance;
   private ScriptManager scriptManager;
+  private PlayerDataStore playerData;
+  private SidebarManager sidebarManager;
   private JavaSkriptAPI api;
   private DynamicCommandRegistry commandRegistry;
   private DynamicPermissionRegistry permissionRegistry;
@@ -88,6 +93,14 @@ public final class JavaSkriptPlugin extends JavaPlugin {
 
       // Core engine lifecycle manager
       this.scriptManager = new ScriptManager(this);
+      getServer().getPluginManager().registerEvents(scriptManager.getAlerts(), this);
+
+      this.playerData = new PlayerDataStore(this);
+      PlayerData.setStore(playerData);
+      getServer().getPluginManager().registerEvents(playerData, this);
+
+      this.sidebarManager = new SidebarManager(this);
+      getServer().getPluginManager().registerEvents(sidebarManager, this);
 
       // Developer API exposed for cross-plugin hooks
       this.api = new JavaSkriptAPI(this);
@@ -291,6 +304,16 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       debug("Error shutting down team helper: " + t.getMessage());
     }
 
+    // Save player data after scripts had their last chance to change it
+    try {
+      if (playerData != null) {
+        playerData.shutdown();
+        PlayerData.setStore(null);
+      }
+    } catch (Throwable t) {
+      getLogger().log(Level.SEVERE, "Error saving player data", t);
+    }
+
     // Save shared persistent variables
     try {
       if (variableHelper != null) {
@@ -369,6 +392,10 @@ public final class JavaSkriptPlugin extends JavaPlugin {
 
   public static JavaSkriptPlugin getInstance() {
     return instance;
+  }
+
+  public SidebarManager getSidebarManager() {
+    return sidebarManager;
   }
 
   public ScriptManager getScriptManager() {

@@ -42,6 +42,7 @@ public class ScriptManager {
   private final Map<String, ScriptInstance> loadedScripts;
   private final Set<String> disabledScripts;
   private final ScriptCompiler compiler;
+  private final ScriptAlerts alerts;
   private final File disabledFile;
   // Dependencies resolved off-thread, handed to the follow-up load of the same script
   private final Map<String, ResolvedDependencies> pendingDependencies;
@@ -79,6 +80,7 @@ public class ScriptManager {
     this.loadedScripts = new ConcurrentHashMap<>();
     this.disabledScripts = ConcurrentHashMap.newKeySet();
     this.compiler = new ScriptCompiler(plugin);
+    this.alerts = new ScriptAlerts(plugin);
     this.disabledFile = new File(plugin.getDataFolder(), "disabled-scripts.json");
     this.pendingDependencies = new ConcurrentHashMap<>();
     this.compilationCache = new CompilationCache(plugin);
@@ -764,6 +766,7 @@ public class ScriptManager {
     }
 
     String scriptKey = getScriptKey(scriptFile);
+    alerts.forget(scriptKey);
 
     // Check if dash-disabled (filename starts with -)
     if (isDashDisabled(scriptFile)) {
@@ -908,6 +911,7 @@ public class ScriptManager {
       plugin.debug("Compiled and cached: " + prepared.key());
     } else {
       plugin.getLogger().severe("Failed to compile script: " + prepared.key());
+      alerts.failed(prepared.key(), result.errors());
       if (loadedScripts.containsKey(prepared.key())) {
         plugin
             .getLogger()
@@ -1324,6 +1328,10 @@ public class ScriptManager {
     return Collections.unmodifiableMap(loadedScripts);
   }
 
+  public ScriptAlerts getAlerts() {
+    return alerts;
+  }
+
   public File getScriptsFolder() {
     return scriptsFolder;
   }
@@ -1339,6 +1347,7 @@ public class ScriptManager {
   private void createExampleScripts() {
     String[] examples = {
       "Example.java",
+      "ShopExample.java",
       "ActionBarExample.java",
       "AnnounceCommand.java",
       "BossBarExample.java",

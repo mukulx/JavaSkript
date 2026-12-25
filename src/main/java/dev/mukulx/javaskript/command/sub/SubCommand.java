@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.command.sub;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.ScriptAlerts;
 import dev.mukulx.javaskript.script.ScriptLoadResult;
 import dev.mukulx.javaskript.script.compiler.CompileDiagnostics;
 import java.io.File;
@@ -10,6 +11,7 @@ import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 
 /** One {@code /js} subcommand: its execution and its tab completion. */
 public abstract class SubCommand {
@@ -55,12 +57,14 @@ public abstract class SubCommand {
               Component.text("Successfully " + past + ": " + scriptKey)
                   .color(NamedTextColor.GREEN));
       case FAILED -> {
-        String reason =
+        Component reason =
             result.errors().isEmpty()
-                ? scriptKey + " (see console)"
-                : CompileDiagnostics.summary(scriptKey, result.errors());
+                ? Component.text(scriptKey + " (see console)")
+                : sender instanceof Player
+                    ? Component.newline().append(ScriptAlerts.describe(scriptKey, result.errors()))
+                    : Component.text(CompileDiagnostics.summary(scriptKey, result.errors()));
         sender.sendMessage(
-            Component.text("Failed to " + verb + ": " + reason).color(NamedTextColor.RED));
+            Component.text("Failed to " + verb + ": ").append(reason).color(NamedTextColor.RED));
         if (plugin.getScriptManager().getScript(scriptKey) != null) {
           sender.sendMessage(
               Component.text("The previous version is still running").color(NamedTextColor.GRAY));

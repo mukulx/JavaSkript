@@ -8,6 +8,7 @@ import dev.mukulx.javaskript.api.event.EventHelper;
 import dev.mukulx.javaskript.api.gui.GUIManager;
 import dev.mukulx.javaskript.api.item.ItemHelper;
 import dev.mukulx.javaskript.api.player.PlayerHelper;
+import dev.mukulx.javaskript.api.sidebar.SidebarHelper;
 import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
 import dev.mukulx.javaskript.util.ServerUtil;
 import java.io.File;
@@ -45,6 +46,7 @@ public class ScriptInstance {
   private ItemHelper items;
   private CooldownHelper cooldowns;
   private EventHelper events;
+  private SidebarHelper sidebars;
   private PlayerHelper players;
   private ChatHelper chat;
   private dev.mukulx.javaskript.api.economy.EconomyHelper economy;
@@ -135,6 +137,8 @@ public class ScriptInstance {
       context.own("cooldowns", cooldowns::cleanup);
       this.events = new EventHelper(plugin, scriptKey);
       context.own("event subscriptions", events::unregisterAll);
+      this.sidebars = new SidebarHelper(plugin.getSidebarManager(), scriptKey);
+      context.own("sidebars", sidebars::removeAll);
       this.players = new PlayerHelper(plugin);
       this.chat = new ChatHelper(plugin, scriptKey);
       context.own("chat prompts", chat::cleanup);
@@ -415,6 +419,10 @@ public class ScriptInstance {
 
   public PlaceholderHelper getPlaceholders() {
     return placeholders;
+  }
+
+  public SidebarHelper getSidebars() {
+    return sidebars;
   }
 
   public DialogHelper getDialog() {
