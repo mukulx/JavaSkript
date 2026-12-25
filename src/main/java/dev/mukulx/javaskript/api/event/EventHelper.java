@@ -1,9 +1,9 @@
 package dev.mukulx.javaskript.api.event;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.profiler.ScriptProfiler;
 import dev.mukulx.javaskript.util.ServerUtil;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -254,12 +254,13 @@ public class EventHelper {
     private final Class<T> eventClass;
     private final EventPriority priority;
     private final boolean ignoreCancelled;
-    private final List<Predicate<T>> filters = new ArrayList<>();
+    private final List<Predicate<T>> filters = new CopyOnWriteArrayList<>();
+    private final ScriptProfiler.Meter meter;
     private final Consumer<T> handler;
 
     private final AtomicBoolean subscribed = new AtomicBoolean(false);
     private final AtomicInteger executionCount = new AtomicInteger(0);
-    private int maxExecutions = -1;
+    private volatile int maxExecutions = -1;
 
     private Runnable onExpireCallback = null;
     private Consumer<Throwable> errorHandler = null;
@@ -278,6 +279,10 @@ public class EventHelper {
         this.filters.add(filter);
       }
       this.handler = handler;
+      this.meter =
+          plugin.getProfiler() != null
+              ? plugin.getProfiler().meter(scriptName, "EVENT", eventClass.getSimpleName())
+              : null;
     }
 
     void register() {
@@ -326,8 +331,11 @@ public class EventHelper {
       }
 
       // Check max executions before increment
-      if (maxExecutions > 0 && executionCount.get() >= maxExecutions) {
-        unsubscribe();
+      // Counted before the handler runs: a handler that triggers the same event again, or a second
+      // region thread on Folia, must not get past the limit
+      int count = executionCount.incrementAndGet();
+      if (maxExecutions > 0 && count > maxExecutions) {
+        executionCount.decrementAndGet();
         return;
       }
 
@@ -343,12 +351,11 @@ public class EventHelper {
         }
       } finally {
         long duration = System.nanoTime() - start;
-        if (plugin.getProfiler() != null) {
-          plugin.getProfiler().record(scriptName, "EVENT", eventClass.getSimpleName(), duration);
+        if (meter != null) {
+          meter.record(duration);
         }
       }
 
-      int count = executionCount.incrementAndGet();
       if (maxExecutions > 0 && count >= maxExecutions) {
         unsubscribe();
       }

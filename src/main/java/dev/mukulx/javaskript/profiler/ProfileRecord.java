@@ -32,12 +32,13 @@ public class ProfileRecord {
     count.increment();
     totalNanos.add(durationNanos);
     recentNanos.set(durationNanos);
-
-    // Update max
-    maxNanos.accumulateAndGet(durationNanos, Math::max);
-
-    // Update min
-    minNanos.accumulateAndGet(durationNanos, Math::min);
+    // Read first: new extremes are rare, and a plain read does not contend between threads
+    if (durationNanos > maxNanos.get()) {
+      maxNanos.accumulateAndGet(durationNanos, Math::max);
+    }
+    if (durationNanos < minNanos.get()) {
+      minNanos.accumulateAndGet(durationNanos, Math::min);
+    }
   }
 
   public String getCategory() {

@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.profiler.ScriptProfiler;
 import dev.mukulx.javaskript.util.ServerUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.ArrayList;
@@ -75,7 +76,8 @@ public class ScriptScheduler {
   }
 
   private Runnable wrap(String type, Runnable runnable) {
-    if (runnable == null) return null;
+    java.util.Objects.requireNonNull(runnable, "The task to schedule cannot be null");
+    ScriptProfiler.Meter meter = plugin.getProfiler().meter(scriptKey, "TASK", type);
     return () -> {
       if (closed) return;
       long t0 = System.nanoTime();
@@ -85,8 +87,7 @@ public class ScriptScheduler {
         dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
             plugin, scriptKey, "scheduled " + type + " task", t);
       } finally {
-        long elapsed = System.nanoTime() - t0;
-        plugin.getProfiler().record(scriptKey, "TASK", type, elapsed);
+        meter.record(System.nanoTime() - t0);
       }
     };
   }
