@@ -4,23 +4,16 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.logging.Level;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.eclipse.jdt.core.compiler.batch.BatchCompiler;
 
 public class ScriptCompiler {
 
   private final JavaSkriptPlugin plugin;
   private final File tempDir;
-  private final Object compileLock = new Object();
-  private static final Pattern PUBLIC_CLASS_PATTERN =
-      Pattern.compile(
-          "public\\s+(?:(?:final|abstract|sealed|non-sealed|static)\\s+)*(?:class|record|enum|interface)\\s+(\\w+)");
-  private static final Pattern CLASS_PATTERN =
-      Pattern.compile(
-          "(?:(?:public|protected|private|static|final|abstract|sealed|non-sealed)\\s+)*(?:class|record|enum|interface)\\s+(\\w+)");
 
   public ScriptCompiler(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -74,22 +67,70 @@ public class ScriptCompiler {
    */
   public CompileResult compileWithDiagnostics(
       String scriptName, String sourceCode, List<File> dependencyFiles) {
+    return compile(scriptName, sourceCode, dependencyFiles, true);
+  }
+
+  /** Compile ahead of the actual load. Failures are not logged; the load reports them. */
+  public CompileResult compileQuietly(
+      String scriptName, String sourceCode, List<File> dependencyFiles) {
+    return compile(scriptName, sourceCode, dependencyFiles, false);
+  }
+
+  /**
+   * Identifies everything the bytecode of a script depends on: its source, every jar it is compiled
+   * against and the running Java version.
+   */
+  public String fingerprint(String scriptName, String sourceCode, List<File> dependencyFiles) {
+    try {
+      MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      update(digest, scriptName);
+      update(digest, sourceCode);
+      update(digest, Runtime.version().toString());
+      getBaseClasspath();
+      update(digest, cachedBaseFingerprint);
+      if (dependencyFiles != null) {
+        for (File file : dependencyFiles) {
+          update(digest, describe(file));
+        }
+      }
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 is unavailable", e);
+    }
+  }
+
+  private static void update(MessageDigest digest, String value) {
+    digest.update(value.getBytes(StandardCharsets.UTF_8));
+    digest.update((byte) 0);
+  }
+
+  private static String describe(File file) {
+    return file.getAbsolutePath() + '|' + file.length() + '|' + file.lastModified();
+  }
+
+  private CompileResult compile(
+      String scriptName, String sourceCode, List<File> dependencyFiles, boolean report) {
     if (sourceCode == null || sourceCode.trim().isEmpty()) {
-      plugin.getLogger().warning("Empty source code for script: " + scriptName);
+      if (report) {
+        plugin.getLogger().warning("Empty source code for script: " + scriptName);
+      }
       return CompileResult.failure(List.of(new CompileError(1, "The script is empty", "", "")));
     }
 
-    String mainClassName = extractPublicClassName(sourceCode);
+    String mainClassName = SourceScanner.publicTypeName(sourceCode);
     if (mainClassName == null) {
       mainClassName = getClassName(scriptName);
     }
 
     File sourceFile = null;
     File outputDir = null;
+    File scriptTempDir = null;
 
     try {
       // Create temporary directories
-      File scriptTempDir = Files.createTempDirectory(tempDir.toPath(), "compile-").toFile();
+      // Recreated if someone cleaned the plugin folder while the server was running
+      Files.createDirectories(tempDir.toPath());
+      scriptTempDir = Files.createTempDirectory(tempDir.toPath(), "compile-").toFile();
 
       outputDir = new File(scriptTempDir, "output");
       outputDir.mkdirs();
@@ -114,18 +155,22 @@ public class ScriptCompiler {
         "-classpath",
         classpath,
         "-nowarn",
+        // Scripts have no annotation processors. Without this the compiler searches every plugin
+        // jar for them and would run any it finds.
+        "-proc:none",
         sourceFile.getAbsolutePath()
       };
 
       // Compile
-      // One compile at a time, whether it comes from the server thread or the background thread
-      boolean success;
-      synchronized (compileLock) {
-        success = BatchCompiler.compile(args, new PrintWriter(System.out), errorPrintWriter, null);
-      }
+      // Every call builds its own compiler, so calls from several threads do not interfere
+      boolean success =
+          BatchCompiler.compile(args, new PrintWriter(System.out), errorPrintWriter, null);
 
       if (!success) {
         List<CompileError> errors = CompileDiagnostics.parse(errorWriter.toString());
+        if (!report) {
+          return CompileResult.failure(errors);
+        }
         if (errors.isEmpty()) {
           // Unrecognised report format: show it untouched rather than hide the cause
           plugin.getLogger().severe("Compilation failed for script: " + scriptName);
@@ -141,25 +186,15 @@ public class ScriptCompiler {
       Map<String, byte[]> compiledClasses = new HashMap<>();
 
       final java.nio.file.Path outputPath = outputDir.toPath();
+      List<java.nio.file.Path> classFiles;
       try (java.util.stream.Stream<java.nio.file.Path> stream = Files.walk(outputPath)) {
-        stream
-            .filter(Files::isRegularFile)
-            .filter(p -> p.toString().endsWith(".class"))
-            .forEach(
-                p -> {
-                  String relPath = outputPath.relativize(p).toString();
-                  String className =
-                      relPath.replace(File.separatorChar, '.').substring(0, relPath.length() - 6);
-                  try {
-                    byte[] bytecode = Files.readAllBytes(p);
-                    compiledClasses.put(className, bytecode);
-                    plugin
-                        .getLogger()
-                        .fine("Loaded class: " + className + " (" + bytecode.length + " bytes)");
-                  } catch (IOException e) {
-                    plugin.getLogger().warning("Failed to read compiled class file: " + className);
-                  }
-                });
+        classFiles = stream.filter(p -> p.toString().endsWith(".class")).toList();
+      }
+      for (java.nio.file.Path classFile : classFiles) {
+        String relPath = outputPath.relativize(classFile).toString();
+        String className =
+            relPath.replace(File.separatorChar, '.').substring(0, relPath.length() - 6);
+        compiledClasses.put(className, Files.readAllBytes(classFile));
       }
 
       if (compiledClasses.isEmpty()) {
@@ -177,7 +212,7 @@ public class ScriptCompiler {
       return CompileResult.failure(List.of());
     } finally {
       // Cleanup
-      cleanup(sourceFile, outputDir);
+      cleanup(scriptTempDir);
     }
   }
 
@@ -194,30 +229,8 @@ public class ScriptCompiler {
       return null;
     }
 
-    String mainClassName = extractPublicClassName(sourceCode);
+    String mainClassName = SourceScanner.publicTypeName(sourceCode);
     return allClasses.get(mainClassName);
-  }
-
-  private String extractPublicClassName(String sourceCode) {
-    Matcher matcher = PUBLIC_CLASS_PATTERN.matcher(sourceCode);
-    if (matcher.find()) {
-      return matcher.group(1);
-    }
-    return null;
-  }
-
-  private List<String> extractAllClassNames(String sourceCode) {
-    List<String> classNames = new ArrayList<>();
-    Matcher matcher = CLASS_PATTERN.matcher(sourceCode);
-
-    while (matcher.find()) {
-      String className = matcher.group(1);
-      if (!classNames.contains(className)) {
-        classNames.add(className);
-      }
-    }
-
-    return classNames;
   }
 
   public String getClassName(String scriptName) {
@@ -240,9 +253,10 @@ public class ScriptCompiler {
   // Rebuilt whenever the set of loaded plugins changes, so plugins that load after the first
   // compile are visible to scripts as well
   private volatile String cachedBaseClasspath = null;
+  private volatile String cachedBaseFingerprint = "";
   private volatile Set<String> cachedPluginNames = Collections.emptySet();
 
-  private String getBaseClasspath() {
+  private synchronized String getBaseClasspath() {
     Set<String> pluginNames = new HashSet<>();
     for (var loadedPlugin : plugin.getServer().getPluginManager().getPlugins()) {
       pluginNames.add(loadedPlugin.getName());
@@ -334,6 +348,11 @@ public class ScriptCompiler {
     }
 
     String classpath = String.join(File.pathSeparator, entries);
+    StringBuilder description = new StringBuilder();
+    for (String entry : entries) {
+      description.append(describe(new File(entry))).append('\n');
+    }
+    cachedBaseFingerprint = description.toString();
     cachedPluginNames = pluginNames;
     cachedBaseClasspath = classpath;
     return classpath;
@@ -371,11 +390,9 @@ public class ScriptCompiler {
     }
   }
 
-  private void cleanup(File sourceFile, File outputDir) {
+  private void cleanup(File directory) {
     try {
-      if (sourceFile != null && sourceFile.exists()) {
-        deleteRecursively(sourceFile.getParentFile());
-      }
+      deleteRecursively(directory);
     } catch (Exception e) {
       plugin.getLogger().log(Level.WARNING, "Failed to cleanup temp files", e);
     }

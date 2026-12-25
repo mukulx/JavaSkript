@@ -87,7 +87,10 @@ public class ActionBarHelper {
             },
             0L,
             20L);
-    activeTasks.put(player.getUniqueId(), task);
+    // Null on Folia when the player has already left
+    if (task != null) {
+      activeTasks.put(player.getUniqueId(), task);
+    }
   }
 
   public void sendPersistentMini(Player player, String miniMessageText) {
@@ -104,7 +107,10 @@ public class ActionBarHelper {
             },
             0L,
             20L);
-    activeTasks.put(player.getUniqueId(), task);
+    // Null on Folia when the player has already left
+    if (task != null) {
+      activeTasks.put(player.getUniqueId(), task);
+    }
   }
 
   // Animated action bars (cycles through messages)
@@ -126,7 +132,10 @@ public class ActionBarHelper {
             },
             0L,
             interval);
-    activeTasks.put(player.getUniqueId(), task);
+    // Null on Folia when the player has already left
+    if (task != null) {
+      activeTasks.put(player.getUniqueId(), task);
+    }
   }
 
   // Animated with auto-stop after duration
@@ -224,7 +233,12 @@ public class ActionBarHelper {
     if (ServerUtil.isFolia()) {
       return player
           .getScheduler()
-          .runAtFixedRate(plugin, scheduledTask -> task.run(), null, delay, period);
+          .runAtFixedRate(
+              plugin,
+              scheduledTask -> task.run(),
+              null,
+              Math.max(1L, delay), // Folia rejects anything below one tick
+              Math.max(1L, period));
     } else {
       return Bukkit.getScheduler().runTaskTimer(plugin, task, delay, period);
     }
@@ -413,13 +427,18 @@ public class ActionBarHelper {
   // Quick utility methods for common patterns
   public static class Quick {
 
+    private static double fraction(double value, double max) {
+      return max > 0 ? Math.min(1.0, Math.max(0.0, value / max)) : 0.0;
+    }
+
     // Health bar
     public static Component healthBar(double health, double maxHealth) {
       return healthBar(health, maxHealth, 10);
     }
 
     public static Component healthBar(double health, double maxHealth, int length) {
-      double percentage = health / maxHealth;
+      // Absorption or a lowered maximum can put health above the maximum
+      double percentage = fraction(health, maxHealth);
       int filled = (int) (length * percentage);
       int empty = length - filled;
 
@@ -440,7 +459,7 @@ public class ActionBarHelper {
     }
 
     public static Component xpBar(int current, int required, int length) {
-      double percentage = (double) current / required;
+      double percentage = fraction(current, required);
       int filled = (int) (length * percentage);
       int empty = length - filled;
 

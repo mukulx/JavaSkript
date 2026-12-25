@@ -160,7 +160,9 @@ public class HologramHelper {
     List<Hologram> found = new ArrayList<>();
     for (Hologram holo : activeHolograms) {
       Location hLoc = holo.getLocation();
-      if (hLoc != null && hLoc.getWorld().equals(location.getWorld())) {
+      if (hLoc != null
+          && hLoc.isWorldLoaded() // getWorld() throws once the world is gone
+          && location.getWorld().equals(hLoc.getWorld())) {
         if (hLoc.distanceSquared(location) <= radiusSq) {
           found.add(holo);
         }

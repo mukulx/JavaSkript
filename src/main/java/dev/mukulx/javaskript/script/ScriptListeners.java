@@ -2,12 +2,14 @@ package dev.mukulx.javaskript.script;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.*;
+import dev.mukulx.javaskript.profiler.ScriptProfiler;
 import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
@@ -69,6 +71,8 @@ final class ScriptListeners {
       Class<? extends Event> eventClass = paramType.asSubclass(Event.class);
       method.setAccessible(true);
 
+      ScriptProfiler.Meter meter =
+          plugin.getProfiler().meter(scriptKey, "EVENT", eventClass.getSimpleName());
       EventExecutor executor =
           (l, event) -> {
             if (!eventClass.isInstance(event)) return;
@@ -83,8 +87,7 @@ final class ScriptListeners {
               dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
                   plugin, scriptKey, "event dispatching " + eventClass.getSimpleName(), ex);
             } finally {
-              long elapsed = System.nanoTime() - t0;
-              plugin.getProfiler().record(scriptKey, "EVENT", eventClass.getSimpleName(), elapsed);
+              meter.record(System.nanoTime() - t0);
             }
           };
 
@@ -110,11 +113,11 @@ final class ScriptListeners {
   static String commandName(Class<?> scriptClass) {
     ScriptCommand named = scriptClass.getAnnotation(ScriptCommand.class);
     if (named != null) {
-      return named.value().toLowerCase();
+      return named.value().toLowerCase(Locale.ROOT);
     }
     String className = scriptClass.getSimpleName();
-    String commandName = className.toLowerCase().replaceFirst("(command|cmd)$", "");
-    return commandName.isEmpty() ? className.toLowerCase() : commandName;
+    String commandName = className.toLowerCase(Locale.ROOT).replaceFirst("(command|cmd)$", "");
+    return commandName.isEmpty() ? className.toLowerCase(Locale.ROOT) : commandName;
   }
 
   void registerCommand(Object instance) {

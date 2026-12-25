@@ -27,8 +27,10 @@ public class ScriptProfiler {
 
   private final JavaSkriptPlugin plugin;
   private final AtomicBoolean profilingActive = new AtomicBoolean(true);
-  private long sessionStartTime = System.currentTimeMillis();
-  private long sessionEndTime = 0;
+  private volatile long sessionStartTime = System.currentTimeMillis();
+  private volatile long sessionEndTime = 0;
+  // Replaced on every reset, which tells meters that their record is no longer part of the session
+  private volatile Object session = new Object();
   private BukkitTask bukkitStopTask = null;
   private Object foliaStopTask = null;
 
@@ -153,7 +155,8 @@ public class ScriptProfiler {
 
   public void reset() {
     metrics.clear();
-    sessionStartTime = 0;
+    session = new Object(); // last, so no meter keeps a record that was just cleared
+    sessionStartTime = System.currentTimeMillis();
     sessionEndTime = 0;
   }
 
@@ -176,6 +179,48 @@ public class ScriptProfiler {
   // ==========================================
 
   /**
+   * Records calls of one handler. Looks its record up once per session, so measuring a busy event
+   * costs no lookups or allocations. Obtained from {@link #meter}.
+   */
+  public final class Meter {
+    private final String scriptKey;
+    private final String category;
+    private final String identifier;
+    private volatile Target target;
+
+    private Meter(String scriptKey, String category, String identifier) {
+      this.scriptKey = scriptKey;
+      this.category = category;
+      this.identifier = identifier;
+    }
+
+    public void record(long durationNanos) {
+      if (!profilingActive.get()) {
+        return;
+      }
+      Target current = target;
+      Object now = session;
+      if (current == null || current.session() != now) {
+        current = new Target(now, recordOf(scriptKey, category, identifier));
+        target = current;
+      }
+      current.record().record(durationNanos);
+    }
+  }
+
+  private record Target(Object session, ProfileRecord record) {}
+
+  public Meter meter(String scriptKey, String category, String identifier) {
+    return new Meter(scriptKey, category, identifier);
+  }
+
+  private ProfileRecord recordOf(String scriptKey, String category, String identifier) {
+    return metrics
+        .computeIfAbsent(scriptKey, k -> new ConcurrentHashMap<>())
+        .computeIfAbsent(category + ":" + identifier, k -> new ProfileRecord(category, identifier));
+  }
+
+  /**
    * Record an execution duration for a script item.
    *
    * @param scriptKey Script identifier (e.g. "pvp/Combat.java")
@@ -191,12 +236,7 @@ public class ScriptProfiler {
       return;
     }
 
-    Map<String, ProfileRecord> scriptMap =
-        metrics.computeIfAbsent(scriptKey, k -> new ConcurrentHashMap<>());
-    String metricKey = category + ":" + identifier;
-    ProfileRecord record =
-        scriptMap.computeIfAbsent(metricKey, k -> new ProfileRecord(category, identifier));
-    record.record(durationNanos);
+    recordOf(scriptKey, category, identifier).record(durationNanos);
   }
 
   // ==========================================
@@ -254,7 +294,7 @@ public class ScriptProfiler {
   }
 
   private String normalizeKey(String k) {
-    String res = k.replace('\\', '/').toLowerCase().trim();
+    String res = k.replace('\\', '/').toLowerCase(Locale.ROOT).trim();
     if (res.endsWith(".java")) {
       res = res.substring(0, res.length() - 5);
     }
@@ -417,7 +457,7 @@ public class ScriptProfiler {
       if (!java.lang.reflect.Modifier.isPublic(m.getModifiers()) || m.getParameterCount() != 0) {
         continue;
       }
-      String name = m.getName().toLowerCase();
+      String name = m.getName().toLowerCase(Locale.ROOT);
       if (name.startsWith("onenable")
           || name.startsWith("ondisable")
           || name.startsWith("onload")

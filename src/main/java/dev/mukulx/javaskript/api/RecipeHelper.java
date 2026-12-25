@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -27,7 +28,7 @@ public class RecipeHelper {
 
   public RecipeHelper(JavaSkriptPlugin plugin, String scriptName) {
     this.plugin = plugin;
-    this.scriptName = scriptName.replace(".java", "").toLowerCase();
+    this.scriptName = scriptName.replace(".java", "").toLowerCase(Locale.ROOT);
     this.registeredRecipes = new ArrayList<>();
   }
 

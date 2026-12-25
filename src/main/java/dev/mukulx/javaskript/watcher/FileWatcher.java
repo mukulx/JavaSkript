@@ -1,9 +1,11 @@
 package dev.mukulx.javaskript.watcher;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.ScriptInstance;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -67,7 +69,20 @@ public class FileWatcher implements Runnable {
     }
     Files.walkFileTree(
         start,
+        EnumSet.of(FileVisitOption.FOLLOW_LINKS),
+        Integer.MAX_VALUE,
         new SimpleFileVisitor<Path>() {
+          @Override
+          public FileVisitResult visitFileFailed(Path file, IOException error) {
+            // An unreadable folder or a link loop must not stop the rest from being watched
+            return FileVisitResult.CONTINUE;
+          }
+
+          @Override
+          public FileVisitResult postVisitDirectory(Path dir, IOException error) {
+            return FileVisitResult.CONTINUE;
+          }
+
           @Override
           public FileVisitResult preVisitDirectory(
               Path dir, java.nio.file.attribute.BasicFileAttributes attrs) throws IOException {
@@ -136,6 +151,10 @@ public class FileWatcher implements Runnable {
           WatchEvent.Kind<?> kind = event.kind();
 
           if (kind == StandardWatchEventKinds.OVERFLOW) {
+            // The system dropped events, for example during a large copy. Look at everything again.
+            registerTree(dir);
+            scheduleExistingScripts(dir);
+            scheduleLoadedScripts(dir);
             continue;
           }
 
@@ -163,6 +182,8 @@ public class FileWatcher implements Runnable {
             // A folder that was renamed or removed leaves watch keys pointing at its old path
             if (kind == StandardWatchEventKinds.ENTRY_DELETE) {
               forgetDirectory(fullPath);
+              // Moving a folder away raises no events for the scripts inside it
+              scheduleLoadedScripts(fullPath);
             }
             continue;
           }
@@ -211,13 +232,18 @@ public class FileWatcher implements Runnable {
   }
 
   private void scheduleExistingScripts(Path dir) {
-    try (var paths = Files.walk(dir)) {
-      paths
-          .filter(Files::isRegularFile)
-          .filter(path -> path.toString().endsWith(".java"))
-          .forEach(path -> scheduleReload(StandardWatchEventKinds.ENTRY_CREATE, path.toFile()));
-    } catch (IOException e) {
-      plugin.getLogger().warning("Failed to scan new folder: " + dir + " (" + e.getMessage() + ")");
+    for (File file : plugin.getScriptManager().findScripts(dir.toFile())) {
+      scheduleReload(StandardWatchEventKinds.ENTRY_CREATE, file);
+    }
+  }
+
+  /** Check the running scripts that were loaded from below this folder; it may be gone. */
+  private void scheduleLoadedScripts(Path dir) {
+    for (ScriptInstance script : plugin.getScriptManager().getLoadedScripts().values()) {
+      File file = script.getScriptFile();
+      if (file.toPath().startsWith(dir) && !file.exists()) {
+        scheduleReload(StandardWatchEventKinds.ENTRY_DELETE, file);
+      }
     }
   }
 
@@ -228,21 +254,20 @@ public class FileWatcher implements Runnable {
     // Cancel any previous pending task for this script so burst OS events
     // (such as ENTRY_CREATE immediately followed by ENTRY_MODIFY, or multi-part writes)
     // collapse cleanly into a single reload once changes settle.
-    ScheduledFuture<?> previousTask = pendingReloads.get(scriptKey);
-    if (previousTask != null && !previousTask.isDone()) {
-      previousTask.cancel(false);
-    }
-
-    ScheduledFuture<?> newTask =
-        debounceExecutor.schedule(
-            () -> {
-              pendingReloads.remove(scriptKey);
-              handleFileEvent(file, scriptKey);
-            },
-            reloadDelay,
-            TimeUnit.MILLISECONDS);
-
-    pendingReloads.put(scriptKey, newTask);
+    pendingReloads.compute(
+        scriptKey,
+        (key, previous) -> {
+          if (previous != null) {
+            previous.cancel(false);
+          }
+          return debounceExecutor.schedule(
+              () -> {
+                pendingReloads.remove(key);
+                handleFileEvent(file, key);
+              },
+              Math.max(0, reloadDelay),
+              TimeUnit.MILLISECONDS);
+        });
   }
 
   private void handleFileEvent(File file, String scriptKey) {
@@ -259,6 +284,12 @@ public class FileWatcher implements Runnable {
   private void handleFileEventOnServerThread(File file, String scriptKey) {
     try {
       if (!file.exists()) {
+        ScriptInstance running = plugin.getScriptManager().getScript(scriptKey);
+        if (running == null || running.getScriptFile().exists()) {
+          // Nothing was running from it, e.g. "-Shop.java" was deleted next to an active
+          // "Shop.java"
+          return;
+        }
         plugin.getLogger().info("Script deleted: " + scriptKey);
         plugin.getScriptManager().unloadScript(scriptKey);
       } else if (plugin.getScriptManager().getScript(scriptKey) != null) {

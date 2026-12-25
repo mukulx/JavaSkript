@@ -40,7 +40,7 @@ public class DynamicCommandRegistry {
           PluginCommand.class.getDeclaredConstructor(String.class, Plugin.class);
       constructor.setAccessible(true);
 
-      PluginCommand command = constructor.newInstance(commandName.toLowerCase(), plugin);
+      PluginCommand command = constructor.newInstance(commandName.toLowerCase(Locale.ROOT), plugin);
 
       // Safe error-isolated command executor
       CommandExecutor safeExecutor =
@@ -109,10 +109,11 @@ public class DynamicCommandRegistry {
 
       unregisterCommandSilent(commandName);
 
-      boolean claimedLabel = commandMap.register(plugin.getName().toLowerCase(), command);
+      boolean claimedLabel =
+          commandMap.register(plugin.getName().toLowerCase(Locale.ROOT), command);
 
       // The prefixed label is always registered, so track the command either way
-      registeredCommands.put(commandName.toLowerCase(), command);
+      registeredCommands.put(commandName.toLowerCase(Locale.ROOT), command);
       if (!claimedLabel) {
         plugin
             .getLogger()
@@ -121,9 +122,9 @@ public class DynamicCommandRegistry {
                     + commandName
                     + " is already provided by another plugin and was left untouched. "
                     + "The script command is available as /"
-                    + plugin.getName().toLowerCase()
+                    + plugin.getName().toLowerCase(Locale.ROOT)
                     + ":"
-                    + commandName.toLowerCase());
+                    + commandName.toLowerCase(Locale.ROOT));
       }
       plugin.debug("Dynamically registered command: /" + commandName);
       syncCommands();
@@ -293,11 +294,11 @@ public class DynamicCommandRegistry {
         return false;
       }
 
-      String lowerName = commandName.toLowerCase();
+      String lowerName = commandName.toLowerCase(Locale.ROOT);
 
       List<String> keysToCheck = new ArrayList<>();
       keysToCheck.add(lowerName);
-      keysToCheck.add(plugin.getName().toLowerCase() + ":" + lowerName);
+      keysToCheck.add(plugin.getName().toLowerCase(Locale.ROOT) + ":" + lowerName);
       keysToCheck.add("javaskript:" + lowerName);
       keysToCheck.add("js:" + lowerName);
 
@@ -334,7 +335,7 @@ public class DynamicCommandRegistry {
 
     // Only touch commands JavaSkript registered itself. Another plugin may own the same label
     // (Essentials' /heal, vanilla commands) and must never be removed from here.
-    Command ours = registeredCommands.remove(commandName.toLowerCase());
+    Command ours = registeredCommands.remove(commandName.toLowerCase(Locale.ROOT));
     if (ours == null) {
       return false;
     }
@@ -364,7 +365,9 @@ public class DynamicCommandRegistry {
 
   /** The command JavaSkript registered under this name, or null. */
   public Command getCommand(String commandName) {
-    return commandName == null ? null : registeredCommands.get(commandName.toLowerCase());
+    return commandName == null
+        ? null
+        : registeredCommands.get(commandName.toLowerCase(Locale.ROOT));
   }
 
   /**
@@ -386,7 +389,7 @@ public class DynamicCommandRegistry {
     if (commandName == null || commandName.isEmpty()) {
       return false;
     }
-    return registeredCommands.containsKey(commandName.toLowerCase());
+    return registeredCommands.containsKey(commandName.toLowerCase(Locale.ROOT));
   }
 
   private CommandMap cachedCommandMap;

@@ -1,351 +1,344 @@
 package dev.mukulx.javaskript.dependency;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
-import java.io.*;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
-import java.util.*;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.logging.Level;
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
+import java.util.regex.Pattern;
 
+/**
+ * Downloads the Maven artifacts scripts ask for, together with everything those need at runtime.
+ * Jars and POMs are kept in the libs folder, so a script whose dependencies were resolved once
+ * loads without network access.
+ */
 public class DependencyManager {
 
   private static final String MAVEN_CENTRAL = "https://repo1.maven.org/maven2/";
+  private static final Pattern COORDINATE_PART = Pattern.compile("[A-Za-z0-9_+-][A-Za-z0-9._+-]*");
+  // The server provides these; a second copy inside a script only causes class conflicts
+  private static final Set<String> PROVIDED_GROUPS =
+      Set.of("org.slf4j", "org.bukkit", "org.spigotmc", "io.papermc.paper");
+
   private final JavaSkriptPlugin plugin;
+  private final String repository;
   private final File libsDirectory;
-  private final Map<String, List<File>> resolvedDependencies;
+  private final File pomDirectory;
+  private final Map<String, List<File>> resolvedDependencies = new ConcurrentHashMap<>();
+  private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
-  public DependencyManager(JavaSkriptPlugin plugin) {
-    this.plugin = plugin;
-    String cacheFolderName = plugin.getConfig().getString("dependencies.cache-folder", "libs");
-    this.libsDirectory = new File(plugin.getDataFolder(), cacheFolderName);
-    this.resolvedDependencies = new ConcurrentHashMap<>();
-
-    if (!libsDirectory.exists()) {
-      libsDirectory.mkdirs();
+  /** Signals that answering would need a download, which the caller did not allow. */
+  private static final class NotCachedException extends IOException {
+    NotCachedException(String name) {
+      super(name + " is not downloaded yet");
     }
   }
 
-  public List<File> resolveDependency(String coordinate) {
-    // Check cache first
-    if (resolvedDependencies.containsKey(coordinate)) {
-      plugin.getLogger().info("Using cached dependency: " + coordinate);
-      return resolvedDependencies.get(coordinate);
-    }
-
-    plugin.getLogger().info("Resolving dependency: " + coordinate);
-
-    try {
-      String[] parts = coordinate.split(":");
-      if (parts.length != 3) {
-        plugin.getLogger().severe("Invalid Maven coordinate: " + coordinate);
-        return Collections.emptyList();
-      }
-
-      String groupId = parts[0];
-      String artifactId = parts[1];
-      String version = parts[2];
-
-      // Download main artifact
-      File mainJar = downloadArtifact(groupId, artifactId, version);
-      if (mainJar == null) {
-        return Collections.emptyList();
-      }
-
-      List<File> allJars = new ArrayList<>();
-      allJars.add(mainJar);
-
-      List<String> transitiveDeps = parseTransitiveDependencies(groupId, artifactId, version);
-      for (String dep : transitiveDeps) {
-        try {
-          String[] depParts = dep.split(":");
-          if (depParts.length >= 3) {
-            File depJar = downloadArtifact(depParts[0], depParts[1], depParts[2]);
-            if (depJar != null) {
-              allJars.add(depJar);
-            }
-          }
-        } catch (Exception e) {
-          plugin
-              .getLogger()
-              .warning("Failed to download transitive dependency: " + dep + " - " + e.getMessage());
+  private record Artifact(String groupId, String artifactId, String version) {
+    static Artifact of(String groupId, String artifactId, String version) throws IOException {
+      for (String part : new String[] {groupId, artifactId, version}) {
+        if (part == null || !COORDINATE_PART.matcher(part).matches()) {
+          throw new IOException(
+              "Invalid Maven coordinate: " + groupId + ":" + artifactId + ":" + version);
         }
       }
+      return new Artifact(groupId, artifactId, version);
+    }
 
-      resolvedDependencies.put(coordinate, allJars);
+    String path(String extension) {
+      return groupId.replace('.', '/')
+          + "/"
+          + artifactId
+          + "/"
+          + version
+          + "/"
+          + artifactId
+          + "-"
+          + version
+          + extension;
+    }
 
-      plugin
-          .getLogger()
-          .info(
-              "Successfully resolved " + allJars.size() + " file(s) for dependency: " + coordinate);
+    // Carries the group, so same-named artifacts from different groups do not clash
+    String fileName(String extension) {
+      return groupId.replace('.', '_') + "-" + artifactId + "-" + version + extension;
+    }
 
-      return allJars;
+    @Override
+    public String toString() {
+      return groupId + ":" + artifactId + ":" + version;
+    }
+  }
 
+  private record Pending(Artifact artifact, Set<String> exclusions) {}
+
+  public DependencyManager(JavaSkriptPlugin plugin) {
+    this(plugin, MAVEN_CENTRAL);
+  }
+
+  /**
+   * @param repository base URL ending in a slash; replaced by tests
+   */
+  DependencyManager(JavaSkriptPlugin plugin, String repository) {
+    this.plugin = plugin;
+    this.repository = repository;
+    String cacheFolderName = plugin.getConfig().getString("dependencies.cache-folder", "libs");
+    this.libsDirectory = new File(plugin.getDataFolder(), cacheFolderName);
+    this.pomDirectory = new File(libsDirectory, "poms");
+    libsDirectory.mkdirs();
+  }
+
+  /**
+   * Resolve an artifact and its runtime dependencies, downloading what is missing. Blocks, so never
+   * call this on the server thread. Returns an empty list when the artifact itself is unavailable.
+   */
+  public List<File> resolveDependency(String coordinate) {
+    // One resolve per coordinate; scripts asking for the same one wait for its result
+    synchronized (locks.computeIfAbsent(coordinate, key -> new Object())) {
+      List<File> known = resolvedDependencies.get(coordinate);
+      if (known != null) {
+        return known;
+      }
+      try {
+        return resolve(coordinate, true);
+      } catch (Exception e) {
+        plugin
+            .getLogger()
+            .severe("Failed to resolve dependency " + coordinate + ": " + describe(e));
+        return Collections.emptyList();
+      }
+    }
+  }
+
+  /**
+   * Resolve an artifact from files that are already downloaded. Fast enough for the server thread.
+   * Returns null when anything would have to be downloaded.
+   */
+  public List<File> resolveFromCache(String coordinate) {
+    List<File> known = resolvedDependencies.get(coordinate);
+    if (known != null) {
+      return known;
+    }
+    try {
+      return resolve(coordinate, false);
     } catch (Exception e) {
-      plugin.getLogger().log(Level.SEVERE, "Failed to resolve dependency: " + coordinate, e);
-      return Collections.emptyList();
+      return null;
+    }
+  }
+
+  private List<File> resolve(String coordinate, boolean download) throws IOException {
+    String[] parts = coordinate.trim().split(":");
+    if (parts.length != 3) {
+      throw new IOException("Invalid Maven coordinate, expected group:artifact:version");
+    }
+    Artifact root = Artifact.of(parts[0], parts[1], parts[2]);
+
+    Set<File> jars = new LinkedHashSet<>();
+    jars.add(fetch(root, ".jar", download));
+    boolean complete = true;
+
+    // Breadth first, so the version declared closest to the script wins, like in Maven
+    Set<String> visited = new HashSet<>();
+    visited.add(root.groupId() + ":" + root.artifactId());
+    Deque<Pending> queue = new ArrayDeque<>();
+    queue.add(new Pending(root, Set.of()));
+    while (!queue.isEmpty()) {
+      Pending current = queue.poll();
+      List<PomModel.Dependency> dependencies;
+      try {
+        dependencies =
+            PomModel.load(
+                    (group, artifact, version) ->
+                        Files.readAllBytes(
+                            fetch(Artifact.of(group, artifact, version), ".pom", download)
+                                .toPath()),
+                    current.artifact().groupId(),
+                    current.artifact().artifactId(),
+                    current.artifact().version())
+                .runtimeDependencies();
+      } catch (NotCachedException e) {
+        throw e;
+      } catch (IOException e) {
+        complete = false;
+        plugin
+            .getLogger()
+            .warning(
+                "Could not read the dependencies of " + current.artifact() + ": " + describe(e));
+        continue;
+      }
+
+      for (PomModel.Dependency dependency : dependencies) {
+        String group = dependency.groupId();
+        String name = dependency.artifactId();
+        if (PROVIDED_GROUPS.contains(group) || isExcluded(current.exclusions(), group, name)) {
+          continue;
+        }
+        if (!PomModel.isConcrete(dependency.version())) {
+          plugin
+              .getLogger()
+              .warning(
+                  "Skipping "
+                      + group
+                      + ":"
+                      + name
+                      + " required by "
+                      + current.artifact()
+                      + ": no exact version. Add it to the script if it is needed.");
+          continue;
+        }
+        if (!visited.add(group + ":" + name)) {
+          continue;
+        }
+        try {
+          Artifact artifact = Artifact.of(group, name, dependency.version());
+          jars.add(fetch(artifact, ".jar", download));
+          Set<String> exclusions = new HashSet<>(current.exclusions());
+          exclusions.addAll(dependency.exclusions());
+          queue.add(new Pending(artifact, exclusions));
+        } catch (NotCachedException e) {
+          throw e;
+        } catch (IOException e) {
+          complete = false;
+          plugin
+              .getLogger()
+              .warning(
+                  "Failed to download "
+                      + group
+                      + ":"
+                      + name
+                      + ":"
+                      + dependency.version()
+                      + " required by "
+                      + coordinate
+                      + ": "
+                      + describe(e));
+        }
+      }
+    }
+
+    List<File> files = List.copyOf(jars);
+    if (complete) {
+      // An incomplete result is not remembered, so the next load tries the missing files again
+      resolvedDependencies.put(coordinate, files);
+    }
+    if (download) {
+      plugin.getLogger().info("Resolved " + coordinate + " (" + files.size() + " file(s))");
+    }
+    return files;
+  }
+
+  private static boolean isExcluded(Set<String> exclusions, String group, String artifact) {
+    return exclusions.contains(group + ":" + artifact)
+        || exclusions.contains(group + ":*")
+        || exclusions.contains("*:" + artifact)
+        || exclusions.contains("*:*");
+  }
+
+  private static String describe(Exception e) {
+    if (e instanceof java.io.FileNotFoundException) {
+      return "not found on Maven Central";
+    }
+    return e.getMessage() != null ? e.getMessage() : e.toString();
+  }
+
+  /** The local copy of an artifact file, downloaded and verified first if it is missing. */
+  private File fetch(Artifact artifact, String extension, boolean download) throws IOException {
+    File directory = extension.equals(".pom") ? pomDirectory : libsDirectory;
+    File local = new File(directory, artifact.fileName(extension));
+    if (local.isFile() && local.length() > 0) {
+      return local;
+    }
+    if (!download) {
+      throw new NotCachedException(local.getName());
+    }
+
+    String url = repository + artifact.path(extension);
+    if (extension.equals(".jar")) {
+      plugin.getLogger().info("Downloading: " + url);
+    }
+    Files.createDirectories(directory.toPath());
+    // Unique name, so two scripts resolving the same artifact never write the same temp file
+    Path temp = Files.createTempFile(directory.toPath(), local.getName(), ".tmp");
+    try {
+      try (InputStream in = openConnection(url).getInputStream()) {
+        Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
+      }
+      if (Files.size(temp) == 0) {
+        throw new IOException("the downloaded file is empty");
+      }
+      verifyChecksum(temp, url);
+      try {
+        Files.move(
+            temp,
+            local.toPath(),
+            StandardCopyOption.REPLACE_EXISTING,
+            StandardCopyOption.ATOMIC_MOVE);
+      } catch (AtomicMoveNotSupportedException e) {
+        Files.move(temp, local.toPath(), StandardCopyOption.REPLACE_EXISTING);
+      }
+      return local;
+    } finally {
+      Files.deleteIfExists(temp);
     }
   }
 
   /** Open a connection that can never hang a script load indefinitely. */
-  private URLConnection openConnection(String urlString) throws IOException {
-    URLConnection connection = java.net.URI.create(urlString).toURL().openConnection();
+  private URLConnection openConnection(String url) throws IOException {
+    URLConnection connection = URI.create(url).toURL().openConnection();
     connection.setConnectTimeout(10_000);
     connection.setReadTimeout(30_000);
     return connection;
   }
 
   /**
-   * Compare the file with the SHA-1 Maven Central publishes next to every artifact. Returns false
-   * only on a real mismatch. If the checksum cannot be fetched, the download is accepted with a
-   * warning so mirrors and older artifacts without checksums keep working.
+   * Compare the file with the SHA-1 Maven Central publishes next to every artifact. If the checksum
+   * cannot be fetched, the download is accepted with a warning so mirrors and older artifacts
+   * without checksums keep working.
    */
-  private boolean matchesPublishedChecksum(File file, String artifactUrl) throws Exception {
+  private void verifyChecksum(Path file, String url) throws IOException {
     String expected;
-    try (InputStream in = openConnection(artifactUrl + ".sha1").getInputStream()) {
-      expected = new String(in.readNBytes(256), java.nio.charset.StandardCharsets.UTF_8).trim();
+    try (InputStream in = openConnection(url + ".sha1").getInputStream()) {
+      expected = new String(in.readNBytes(256), StandardCharsets.UTF_8).trim();
     } catch (IOException e) {
-      plugin
-          .getLogger()
-          .warning("No published checksum for " + artifactUrl + ", skipping verification");
-      return true;
+      plugin.getLogger().warning("No published checksum for " + url + ", skipping verification");
+      return;
     }
     // Some checksum files append the file name after the hash
-    int space = expected.indexOf(' ');
-    if (space > 0) {
-      expected = expected.substring(0, space);
-    }
-
-    java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-1");
-    try (InputStream in = Files.newInputStream(file.toPath())) {
-      byte[] buffer = new byte[8192];
-      int read;
-      while ((read = in.read(buffer)) != -1) {
-        digest.update(buffer, 0, read);
-      }
-    }
-    return HexFormat.of().formatHex(digest.digest()).equalsIgnoreCase(expected);
-  }
-
-  private File downloadArtifact(String groupId, String artifactId, String version) {
-    File tempFile = null;
+    expected = expected.split("\\s+", 2)[0];
     try {
-      String groupPath = groupId.replace('.', '/');
-      String remoteName = artifactId + "-" + version + ".jar";
-      // Local cache name carries the group so same-named artifacts from different groups don't
-      // clash
-      String jarName = groupId.replace('.', '_') + "-" + remoteName;
-      File localFile = new File(libsDirectory, jarName);
-
-      // If already downloaded and not empty, return it
-      if (localFile.exists() && localFile.length() > 0) {
-        plugin.getLogger().fine("Using cached JAR: " + jarName);
-        return localFile;
+      byte[] hash = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(file));
+      if (!HexFormat.of().formatHex(hash).equalsIgnoreCase(expected)) {
+        throw new IOException("checksum mismatch, the download was discarded");
       }
-
-      String urlString =
-          MAVEN_CENTRAL + groupPath + "/" + artifactId + "/" + version + "/" + remoteName;
-
-      plugin.getLogger().info("Downloading: " + urlString);
-
-      // Unique name, so two scripts resolving the same artifact never write the same temp file
-      tempFile = Files.createTempFile(libsDirectory.toPath(), jarName, ".tmp").toFile();
-
-      try (InputStream in = openConnection(urlString).getInputStream()) {
-        Files.copy(in, tempFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-      }
-
-      if (!matchesPublishedChecksum(tempFile, urlString)) {
-        plugin.getLogger().severe("Checksum mismatch for " + jarName + ", discarding the download");
-        tempFile.delete();
-        return null;
-      }
-
-      if (tempFile.exists() && tempFile.length() > 0) {
-        Files.move(
-            tempFile.toPath(),
-            localFile.toPath(),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        plugin.getLogger().info("Downloaded: " + jarName);
-        return localFile;
-      } else {
-        plugin.getLogger().warning("Downloaded file was empty: " + jarName);
-        if (tempFile.exists()) {
-          tempFile.delete();
-        }
-        return null;
-      }
-
-    } catch (Exception e) {
-      if (tempFile != null && tempFile.exists()) {
-        try {
-          tempFile.delete();
-        } catch (Exception ignored) {
-        }
-      }
-      plugin
-          .getLogger()
-          .warning(
-              "Failed to download "
-                  + groupId
-                  + ":"
-                  + artifactId
-                  + ":"
-                  + version
-                  + " - "
-                  + e.getMessage());
-      return null;
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-1 is unavailable", e);
     }
-  }
-
-  private List<String> parseTransitiveDependencies(
-      String groupId, String artifactId, String version) {
-    List<String> dependencies = new ArrayList<>();
-
-    try {
-      String groupPath = groupId.replace('.', '/');
-      String pomName = artifactId + "-" + version + ".pom";
-      String urlString =
-          MAVEN_CENTRAL + groupPath + "/" + artifactId + "/" + version + "/" + pomName;
-
-      Document pom;
-      try (InputStream in = openConnection(urlString).getInputStream()) {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        pom = factory.newDocumentBuilder().parse(in);
-      }
-
-      Element project = pom.getDocumentElement();
-      Map<String, String> properties = readProperties(project, groupId, version);
-
-      // Only the project's own <dependencies>. Walking the whole document would also pick up
-      // <dependencyManagement>, plugin dependencies and profiles.
-      Element dependenciesElement = childElement(project, "dependencies");
-      if (dependenciesElement == null) {
-        return dependencies;
-      }
-
-      for (Node node = dependenciesElement.getFirstChild();
-          node != null;
-          node = node.getNextSibling()) {
-        if (!(node instanceof Element dependency)
-            || !dependency.getTagName().equals("dependency")) {
-          continue;
-        }
-
-        String depGroupId = resolveProperties(childText(dependency, "groupId"), properties);
-        String depArtifactId = resolveProperties(childText(dependency, "artifactId"), properties);
-        String depVersion = resolveProperties(childText(dependency, "version"), properties);
-        String scope = childText(dependency, "scope");
-        String optional = childText(dependency, "optional");
-
-        if (depGroupId == null || depArtifactId == null || depVersion == null) {
-          // Versions managed by a parent POM are not resolved here
-          continue;
-        }
-
-        if (depGroupId.equals("org.slf4j")
-            || depGroupId.equals("org.bukkit")
-            || depGroupId.equals("io.papermc.paper")) {
-          continue;
-        }
-
-        if (depGroupId.contains("${")
-            || depArtifactId.contains("${")
-            || depVersion.contains("${")
-            || depVersion.startsWith("[")
-            || depVersion.startsWith("(")) {
-          plugin
-              .getLogger()
-              .fine(
-                  "Skipping dependency with unresolved version: "
-                      + depGroupId
-                      + ":"
-                      + depArtifactId
-                      + ":"
-                      + depVersion);
-          continue;
-        }
-
-        if (!"test".equals(scope) && !"provided".equals(scope) && !"true".equals(optional)) {
-          dependencies.add(depGroupId + ":" + depArtifactId + ":" + depVersion);
-        }
-      }
-
-    } catch (Exception e) {
-      plugin.getLogger().fine("Could not parse POM for transitive dependencies: " + e.getMessage());
-    }
-
-    return dependencies;
-  }
-
-  /** Properties usable in ${...} placeholders: the POM's <properties> plus its own coordinates. */
-  private Map<String, String> readProperties(Element project, String groupId, String version) {
-    Map<String, String> properties = new HashMap<>();
-    properties.put("project.groupId", groupId);
-    properties.put("project.version", version);
-    properties.put("pom.version", version);
-
-    Element propertiesElement = childElement(project, "properties");
-    if (propertiesElement != null) {
-      for (Node node = propertiesElement.getFirstChild();
-          node != null;
-          node = node.getNextSibling()) {
-        if (node instanceof Element property) {
-          properties.put(property.getTagName(), property.getTextContent().trim());
-        }
-      }
-    }
-    return properties;
-  }
-
-  private String resolveProperties(String value, Map<String, String> properties) {
-    if (value == null) {
-      return null;
-    }
-    // A few passes cover properties defined in terms of other properties
-    for (int pass = 0; pass < 3 && value.contains("${"); pass++) {
-      for (Map.Entry<String, String> property : properties.entrySet()) {
-        value = value.replace("${" + property.getKey() + "}", property.getValue());
-      }
-    }
-    return value;
-  }
-
-  private Element childElement(Element parent, String tagName) {
-    for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
-      if (node instanceof Element element && element.getTagName().equals(tagName)) {
-        return element;
-      }
-    }
-    return null;
-  }
-
-  private String childText(Element parent, String tagName) {
-    Element child = childElement(parent, tagName);
-    if (child == null) {
-      return null;
-    }
-    String text = child.getTextContent().trim();
-    return text.isEmpty() ? null : text;
   }
 
   public List<File> resolveDependencies(List<String> coordinates) {
-    List<File> allFiles = new ArrayList<>();
-
+    Set<File> files = new LinkedHashSet<>();
     for (String coordinate : coordinates) {
-      List<File> files = resolveDependency(coordinate);
-      allFiles.addAll(files);
+      files.addAll(resolveDependency(coordinate));
     }
-
-    return allFiles;
+    return new ArrayList<>(files);
   }
 
   public List<File> getResolvedDependency(String coordinate) {

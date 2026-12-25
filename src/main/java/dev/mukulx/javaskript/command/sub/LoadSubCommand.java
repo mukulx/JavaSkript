@@ -46,9 +46,7 @@ public class LoadSubCommand extends SubCommand {
     }
 
     String scriptKey = rawTarget;
-    if (!scriptKey.endsWith(".java")) {
-      scriptKey += ".java";
-    }
+    scriptKey = plugin.getScriptManager().resolveScriptKey(scriptKey);
 
     // Check if already loaded
     if (plugin.getScriptManager().getScript(scriptKey) != null) {

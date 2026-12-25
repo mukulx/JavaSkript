@@ -8,7 +8,6 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
-import java.util.logging.Level;
 
 public class UpdateChecker {
 
@@ -62,7 +61,7 @@ public class UpdateChecker {
       latestVersion = versions.get(0).getAsJsonObject().get("version_number").getAsString();
       String currentVersion = plugin.getPluginMeta().getVersion();
 
-      if (!latestVersion.equals(currentVersion)) {
+      if (isNewer(latestVersion, currentVersion)) {
         plugin.getLogger().warning("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
         plugin.getLogger().warning("Update available!");
         plugin.getLogger().warning("Current: " + currentVersion);
@@ -74,11 +73,38 @@ public class UpdateChecker {
       }
 
     } catch (Exception e) {
-      plugin.getLogger().log(Level.WARNING, "Failed to check for updates", e);
+      // Being offline is not worth a stack trace on every start
+      plugin.debug("Failed to check for updates: " + e);
     }
   }
 
   public String getLatestVersion() {
     return latestVersion;
+  }
+
+  /** Compares numerically, so 2.10.0 is newer than 2.9.0 and a development build is not older. */
+  static boolean isNewer(String candidate, String current) {
+    String[] left = numbers(candidate);
+    String[] right = numbers(current);
+    for (int i = 0; i < Math.max(left.length, right.length); i++) {
+      java.math.BigInteger a =
+          new java.math.BigInteger(i < left.length && !left[i].isEmpty() ? left[i] : "0");
+      java.math.BigInteger b =
+          new java.math.BigInteger(i < right.length && !right[i].isEmpty() ? right[i] : "0");
+      int order = a.compareTo(b);
+      if (order != 0) {
+        return order > 0;
+      }
+    }
+    // Same numbers: a release is newer than its own beta
+    return !candidate.contains("-") && current.contains("-");
+  }
+
+  private static String[] numbers(String version) {
+    return version
+        .replaceFirst("^[vV]", "")
+        .replaceFirst("[-+].*$", "")
+        .replaceAll("[^0-9.]", "")
+        .split("\\.");
   }
 }

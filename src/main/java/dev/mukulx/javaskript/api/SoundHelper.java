@@ -29,7 +29,7 @@ public class SoundHelper {
     if (soundKey == null || soundKey.trim().isEmpty()) {
       return null;
     }
-    String cleaned = soundKey.trim().toLowerCase();
+    String cleaned = soundKey.trim().toLowerCase(Locale.ROOT);
     if (cleaned.contains(":")) {
       String[] split = cleaned.split(":", 2);
       return Key.key(split[0], split[1]);
@@ -41,7 +41,7 @@ public class SoundHelper {
   private org.bukkit.Sound parseBukkitSound(String soundKey) {
     if (soundKey == null) return null;
     try {
-      String normalized = soundKey.trim().toLowerCase();
+      String normalized = soundKey.trim().toLowerCase(Locale.ROOT);
       if (normalized.startsWith("minecraft:")) {
         normalized = normalized.substring("minecraft:".length());
       }
@@ -50,7 +50,7 @@ public class SoundHelper {
       org.bukkit.Sound registered = org.bukkit.Registry.SOUNDS.get(nKey);
       if (registered != null) return registered;
 
-      String enumFormat = normalized.toUpperCase().replace(".", "_");
+      String enumFormat = normalized.toUpperCase(Locale.ROOT).replace(".", "_");
       return org.bukkit.Sound.valueOf(enumFormat);
     } catch (IllegalArgumentException e) {
       return null;

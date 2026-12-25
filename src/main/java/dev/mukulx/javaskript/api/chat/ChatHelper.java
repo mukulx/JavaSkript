@@ -61,10 +61,16 @@ public class ChatHelper implements Listener {
   // Active chat prompts: player UUID -> PromptContext
   private final Map<UUID, PromptContext> activePrompts = new ConcurrentHashMap<>();
   private boolean listenerRegistered = false;
+  private volatile boolean closed = false;
 
   public ChatHelper(JavaSkriptPlugin plugin, String scriptKey) {
     this.plugin = plugin;
     this.scriptKey = scriptKey != null ? scriptKey : "api";
+  }
+
+  /** True once the owning script unloaded; its callbacks must not run anymore. */
+  boolean isClosed() {
+    return closed;
   }
 
   public JavaSkriptPlugin getPlugin() {
@@ -136,11 +142,11 @@ public class ChatHelper implements Listener {
       long delayTicks = Math.max(1L, timeout.toMillis() / 50L);
       Runnable timeoutTask =
           () -> {
-            PromptContext removed = activePrompts.remove(uuid);
-            if (removed != null && player.isOnline()) {
+            // Only this prompt: the player may be answering a newer one by now
+            if (activePrompts.remove(uuid, ctx) && player.isOnline()) {
               send(player, "<gray>[Prompt expired due to inactivity.]</gray>");
-              if (removed.onCancel != null) {
-                removed.onCancel.accept(player);
+              if (ctx.onCancel != null) {
+                ctx.onCancel.accept(player);
               }
             }
           };
@@ -372,7 +378,8 @@ public class ChatHelper implements Listener {
     if (finalText.equalsIgnoreCase("cancel")) {
       send(player, "<gray>[Action canceled.]</gray>");
       if (ctx.onCancel != null) {
-        ctx.onCancel.accept(player);
+        // Chat arrives on its own thread; callbacks belong on the player's thread
+        ServerUtil.runForPlayer(plugin, player, () -> ctx.onCancel.accept(player));
       }
       return;
     }
@@ -395,6 +402,7 @@ public class ChatHelper implements Listener {
   // ==========================================
 
   public void cleanup() {
+    closed = true;
     activePrompts.clear();
     // Remove actions registered by this script
     GLOBAL_ACTIONS.entrySet().removeIf(e -> e.getValue().scriptKey.equals(this.scriptKey));

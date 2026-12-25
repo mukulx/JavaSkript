@@ -110,7 +110,7 @@ public class ScriptInstance {
       context.own("scheduled tasks", scheduler::close);
       this.config = new ScriptConfig(plugin, scriptKey);
       this.database = new DatabaseHelper(plugin, scriptKey);
-      context.own("database", database::disconnect);
+      context.own("database", database::close);
       this.placeholders = new PlaceholderHelper(plugin, scriptKey);
       context.own("placeholders", placeholders::unregisterAll);
       this.recipes = new RecipeHelper(plugin, scriptKey);
@@ -252,7 +252,8 @@ public class ScriptInstance {
       plugin.getLogger().log(Level.SEVERE, "Full error:", e);
       return false;
 
-    } catch (Exception e) {
+    } catch (Exception | LinkageError | StackOverflowError e) {
+      // A static initializer or a missing class surfaces as an Error, not as an Exception
       plugin
           .getLogger()
           .log(Level.SEVERE, "Failed to initialize script: " + scriptFile.getName(), e);
@@ -311,15 +312,16 @@ public class ScriptInstance {
     String scriptName = scriptFile.getName();
     plugin.debug("Starting unload of: " + scriptName);
 
-    // Call onDisable method if it exists across class hierarchy
-    Method onDisableMethod = findLifecycleMethod(scriptClass, "onDisable");
-    if (onDisableMethod != null) {
-      try {
+    try {
+      // Call onDisable method if it exists across class hierarchy
+      Method onDisableMethod = findLifecycleMethod(scriptClass, "onDisable");
+      if (onDisableMethod != null) {
         onDisableMethod.invoke(instance);
         plugin.debug("Called onDisable for: " + scriptName);
-      } catch (Exception e) {
-        dev.mukulx.javaskript.util.ScriptErrorFormatter.log(plugin, scriptName, "onDisable()", e);
       }
+    } catch (Exception | LinkageError e) {
+      // Whatever onDisable does, the script must still be released below
+      dev.mukulx.javaskript.util.ScriptErrorFormatter.log(plugin, scriptName, "onDisable()", e);
     }
 
     releaseResources();

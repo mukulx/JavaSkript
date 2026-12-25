@@ -93,6 +93,10 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       dev.mukulx.javaskript.api.player.Players.setInstance(
           new dev.mukulx.javaskript.api.player.PlayerHelper(this));
 
+      getServer()
+          .getPluginManager()
+          .registerEvents(new dev.mukulx.javaskript.api.hologram.HologramChunkListener(this), this);
+
       // Register Mannequin interaction listener & static facade
       try {
         getServer()
@@ -314,6 +318,15 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       }
     } catch (Throwable t) {
       debug("Error shutting down variable helper: " + t.getMessage());
+    }
+
+    // Stop HTTP connections that are still open
+    try {
+      if (httpHelper != null) {
+        httpHelper.shutdown();
+      }
+    } catch (Throwable t) {
+      debug("Error shutting down HTTP helper: " + t.getMessage());
     }
 
     // Clear event bus

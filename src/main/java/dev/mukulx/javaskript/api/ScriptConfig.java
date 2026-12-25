@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -68,7 +69,20 @@ public class ScriptConfig {
    */
   public FileConfiguration getConfig(String fileName) {
     String normalized = normalizeFileName(fileName);
-    return configCache.computeIfAbsent(normalized, this::loadFromDisk);
+    FileConfiguration cached = configCache.get(normalized);
+    if (cached != null) {
+      return cached;
+    }
+    // Loading inside computeIfAbsent would take the map lock before this one, while saving takes
+    // them the other way round; two threads doing both at once would block each other forever
+    synchronized (this) {
+      cached = configCache.get(normalized);
+      if (cached == null) {
+        cached = loadFromDisk(normalized);
+        configCache.put(normalized, cached);
+      }
+      return cached;
+    }
   }
 
   /**
@@ -100,8 +114,13 @@ public class ScriptConfig {
       }
     }
 
-    YamlConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+    YamlConfiguration config = new YamlConfiguration();
     config.options().parseComments(true);
+    try {
+      config.load(configFile);
+    } catch (IOException | InvalidConfigurationException e) {
+      keepUnreadable(configFile, e);
+    }
     config.options().copyDefaults(true);
     return config;
   }
@@ -112,6 +131,33 @@ public class ScriptConfig {
    * @param fileName The YAML file name
    * @param config The configuration instance to persist
    */
+  /**
+   * The script now runs with an empty config, and its next save would replace the file. Keep a copy
+   * so a typo never costs the whole config.
+   */
+  private void keepUnreadable(File configFile, Exception error) {
+    File copy =
+        new File(scriptFolder, configFile.getName() + ".broken-" + System.currentTimeMillis());
+    String kept;
+    try {
+      Files.copy(configFile.toPath(), copy.toPath());
+      kept = "A copy was kept as " + copy.getName();
+    } catch (IOException e) {
+      kept = "It could not be backed up either: " + e.getMessage();
+    }
+    plugin
+        .getLogger()
+        .severe(
+            "["
+                + scriptName
+                + "] "
+                + configFile.getName()
+                + " is not valid YAML, using an empty config. "
+                + kept
+                + "\n"
+                + error.getMessage());
+  }
+
   public synchronized void saveConfig(String fileName, FileConfiguration config) {
     String normalized = normalizeFileName(fileName);
     File configFile = new File(scriptFolder, normalized);

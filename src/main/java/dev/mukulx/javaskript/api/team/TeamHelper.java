@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -150,7 +151,7 @@ public class TeamHelper implements Listener {
    */
   public Optional<Team> getByName(String idOrName) {
     if (!enabled || idOrName == null || idOrName.isBlank()) return Optional.empty();
-    String key = idOrName.trim().toLowerCase();
+    String key = idOrName.trim().toLowerCase(Locale.ROOT);
     Team team = teamsById.get(key);
     if (team != null) {
       return Optional.of(team);
@@ -181,7 +182,7 @@ public class TeamHelper implements Listener {
    */
   public boolean exists(String teamId) {
     if (!enabled || teamId == null) return false;
-    return teamsById.containsKey(teamId.trim().toLowerCase());
+    return teamsById.containsKey(teamId.trim().toLowerCase(Locale.ROOT));
   }
 
   /**
@@ -228,7 +229,7 @@ public class TeamHelper implements Listener {
     Objects.requireNonNull(id, "Team ID cannot be null");
     Objects.requireNonNull(leader, "Team leader cannot be null");
 
-    String cleanId = id.trim().toLowerCase();
+    String cleanId = id.trim().toLowerCase(Locale.ROOT);
     if (cleanId.isEmpty() || cleanId.contains(" ")) {
       throw new IllegalArgumentException("Team ID must be non-empty and cannot contain spaces");
     }
@@ -237,8 +238,6 @@ public class TeamHelper implements Listener {
     }
 
     // Leave current team if leader is already in one
-    getTeam(leader).ifPresent(oldTeam -> removeMember(oldTeam, leader));
-
     int defaultMaxSize = plugin.getConfig().getInt("modules.teams.defaults.max-size", 0);
     boolean defaultFf =
         plugin.getConfig().getBoolean("modules.teams.defaults.friendly-fire", false);
@@ -249,8 +248,8 @@ public class TeamHelper implements Listener {
             cleanId,
             name != null && !name.isBlank() ? name : cleanId,
             cleanId.length() > 4
-                ? "[" + cleanId.substring(0, 4).toUpperCase() + "]"
-                : "[" + cleanId.toUpperCase() + "]",
+                ? "[" + cleanId.substring(0, 4).toUpperCase(Locale.ROOT) + "]"
+                : "[" + cleanId.toUpperCase(Locale.ROOT) + "]",
             "",
             "",
             net.kyori.adventure.text.format.NamedTextColor.WHITE,
@@ -268,6 +267,9 @@ public class TeamHelper implements Listener {
     if (event.isCancelled()) {
       return null;
     }
+
+    // After the event: a cancelled creation must not cost the player their current team
+    getTeam(leader).ifPresent(oldTeam -> removeMember(oldTeam, leader));
 
     teamsById.put(cleanId, team);
     playerToTeamId.put(leader, cleanId);
@@ -375,6 +377,9 @@ public class TeamHelper implements Listener {
    */
   public boolean addMember(Team team, UUID playerUuid, TeamRole role) {
     if (!enabled || team == null || playerUuid == null) return false;
+    if (team.hasMember(playerUuid)) {
+      return false; // Leaving and joining again would disband a team of one
+    }
 
     if (team.isFull()) {
       Player p = Bukkit.getPlayer(playerUuid);
@@ -385,7 +390,6 @@ public class TeamHelper implements Listener {
     }
 
     // Leave existing team if present
-    getTeam(playerUuid).ifPresent(oldTeam -> removeMember(oldTeam, playerUuid));
 
     TeamRole assignedRole = role != null ? role : TeamRole.MEMBER;
 
@@ -395,6 +399,9 @@ public class TeamHelper implements Listener {
     if (event.isCancelled()) {
       return false;
     }
+
+    // After the event: a cancelled join must not cost the player their current team
+    getTeam(playerUuid).ifPresent(oldTeam -> removeMember(oldTeam, playerUuid));
 
     TeamMember member = new TeamMember(playerUuid, event.getRole());
     team.addMember(member);

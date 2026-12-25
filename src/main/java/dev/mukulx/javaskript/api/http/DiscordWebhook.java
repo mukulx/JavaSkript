@@ -204,6 +204,7 @@ public class DiscordWebhook {
       HttpRequest request =
           HttpRequest.newBuilder()
               .uri(URI.create(webhookUrl))
+              .timeout(java.time.Duration.ofSeconds(15))
               .header("Content-Type", "application/json")
               .header("User-Agent", "JavaSkript-DiscordWebhook/1.1")
               .POST(HttpRequest.BodyPublishers.ofString(json))

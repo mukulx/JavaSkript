@@ -59,7 +59,7 @@ public class GUIManager implements Listener {
     }
     GUI gui = openGUIs.get(player.getUniqueId());
     // Dragging across the menu would bypass click guards and dupe items.
-    if (gui != null && event.getInventory().equals(gui.getInventory())) {
+    if (gui != null && gui.isCancelAllClicks() && event.getInventory().equals(gui.getInventory())) {
       event.setCancelled(true);
     }
   }
@@ -115,8 +115,9 @@ public class GUIManager implements Listener {
 
     GUI gui = openGUIs.get(player.getUniqueId());
     if (gui != null && event.getInventory().equals(gui.getInventory())) {
+      // First, so a close handler that opens the menu again keeps its registration
+      openGUIs.remove(player.getUniqueId(), gui);
       gui.handleClose(event);
-      unregisterGUI(player);
     }
   }
 

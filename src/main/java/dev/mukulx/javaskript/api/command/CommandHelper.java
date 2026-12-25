@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.api.command;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,7 +46,7 @@ public class CommandHelper {
       return false;
     }
 
-    String commandName = builder.getName().toLowerCase();
+    String commandName = builder.getName().toLowerCase(Locale.ROOT);
 
     // Wrap executor with profiler tracking
     CommandExecutor originalExecutor = builder;
@@ -81,7 +82,7 @@ public class CommandHelper {
       registeredCommandNames.add(commandName);
       ownedCommands.put(commandName, plugin.getCommandRegistry().getCommand(commandName));
       for (String alias : builder.getAliases()) {
-        registeredCommandNames.add(alias.toLowerCase());
+        registeredCommandNames.add(alias.toLowerCase(Locale.ROOT));
       }
       plugin.debug("[" + scriptKey + "] Registered fluent command: /" + commandName);
     } else {
@@ -94,7 +95,7 @@ public class CommandHelper {
   /** Unregister a specific command by name. */
   public boolean unregister(String commandName) {
     if (commandName == null) return false;
-    String lower = commandName.toLowerCase();
+    String lower = commandName.toLowerCase(Locale.ROOT);
     Command owned = ownedCommands.remove(lower);
     registeredCommandNames.remove(lower);
     return owned != null && plugin.getCommandRegistry().unregisterCommand(lower, owned);

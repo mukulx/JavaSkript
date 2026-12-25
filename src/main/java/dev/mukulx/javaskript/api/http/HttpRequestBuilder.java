@@ -43,7 +43,7 @@ public class HttpRequestBuilder {
   }
 
   public HttpRequestBuilder method(String method) {
-    this.method = method != null ? method.toUpperCase() : "GET";
+    this.method = method != null ? method.toUpperCase(Locale.ROOT) : "GET";
     return this;
   }
 

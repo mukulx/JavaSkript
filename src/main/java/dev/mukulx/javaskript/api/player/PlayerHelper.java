@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -224,7 +225,7 @@ public class PlayerHelper {
   @SuppressWarnings("deprecation")
   public PotionEffectType parseEffect(String name) {
     if (name == null || name.isBlank()) return null;
-    String clean = name.trim().toLowerCase();
+    String clean = name.trim().toLowerCase(Locale.ROOT);
     if (clean.startsWith("minecraft:")) {
       clean = clean.substring("minecraft:".length());
     }
@@ -238,7 +239,7 @@ public class PlayerHelper {
           if (fromRegistry != null) return fromRegistry;
 
           // 2. Bukkit legacy / alias mapping
-          String enumName = k.toUpperCase().replace("-", "_");
+          String enumName = k.toUpperCase(Locale.ROOT).replace("-", "_");
           try {
             PotionEffectType fromName = PotionEffectType.getByName(enumName);
             if (fromName != null) return fromName;
@@ -302,7 +303,7 @@ public class PlayerHelper {
       }
     } catch (Throwable ignored) {
     }
-    String key = type.getKey().getKey().toUpperCase();
+    String key = type.getKey().getKey().toUpperCase(Locale.ROOT);
     return NEGATIVE_POTION_EFFECT_NAMES.contains(key);
   }
 

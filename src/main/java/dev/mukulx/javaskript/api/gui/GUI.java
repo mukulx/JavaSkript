@@ -68,7 +68,11 @@ public class GUI {
    */
   public GUI setItem(int slot, ItemStack item, Consumer<InventoryClickEvent> onClick) {
     setItem(slot, item);
-    clickHandlers.put(slot, onClick);
+    if (onClick != null) {
+      clickHandlers.put(slot, onClick);
+    } else {
+      clickHandlers.remove(slot);
+    }
     return this;
   }
 
@@ -148,6 +152,10 @@ public class GUI {
    * @param cancel true to cancel all clicks
    * @return This GUI for chaining
    */
+  boolean isCancelAllClicks() {
+    return cancelAllClicks;
+  }
+
   public GUI setCancelAllClicks(boolean cancel) {
     this.cancelAllClicks = cancel;
     return this;

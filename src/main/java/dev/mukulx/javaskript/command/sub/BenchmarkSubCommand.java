@@ -146,7 +146,7 @@ public class BenchmarkSubCommand extends SubCommand {
             .map(d -> d + "/")
             .collect(Collectors.toList());
     if (args.length == 2) {
-      String arg1 = args[1].toLowerCase();
+      String arg1 = args[1].toLowerCase(Locale.ROOT);
       List<String> suggestions = new ArrayList<>(subdirs);
       for (String key : plugin.getScriptManager().getLoadedScripts().keySet()) {
         String cleanKey = key.replace(".java", "");
@@ -157,7 +157,7 @@ public class BenchmarkSubCommand extends SubCommand {
         }
       }
       return suggestions.stream()
-          .filter(s -> s.toLowerCase().startsWith(arg1))
+          .filter(s -> s.toLowerCase(Locale.ROOT).startsWith(arg1))
           .distinct()
           .collect(Collectors.toList());
     } else if (args.length == 3) {

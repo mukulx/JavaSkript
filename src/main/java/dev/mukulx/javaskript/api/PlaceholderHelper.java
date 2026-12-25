@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
@@ -21,6 +22,7 @@ public class PlaceholderHelper {
       java.util.regex.Pattern.compile("[^a-zA-Z0-9_]");
   private final Map<String, BiFunction<OfflinePlayer, String, String>> placeholders;
   private boolean papiAvailable = false;
+  private java.lang.reflect.Method setPlaceholders;
   private Object expansion = null;
 
   public PlaceholderHelper(JavaSkriptPlugin plugin, String scriptName) {
@@ -31,9 +33,12 @@ public class PlaceholderHelper {
 
     // Check if PlaceholderAPI is available
     try {
-      Class.forName("me.clip.placeholderapi.PlaceholderAPI");
+      // Looked up once; parsing runs for every scoreboard line and chat message
+      setPlaceholders =
+          Class.forName("me.clip.placeholderapi.PlaceholderAPI")
+              .getMethod("setPlaceholders", OfflinePlayer.class, String.class);
       papiAvailable = true;
-    } catch (ClassNotFoundException e) {
+    } catch (ReflectiveOperationException e) {
       // PlaceholderAPI not installed
     }
   }
@@ -70,7 +75,7 @@ public class PlaceholderHelper {
       return false;
     }
 
-    placeholders.put(identifier.toLowerCase(), handler);
+    placeholders.put(identifier.toLowerCase(Locale.ROOT), handler);
 
     // Register expansion if not already registered
     if (expansion == null) {
@@ -106,13 +111,13 @@ public class PlaceholderHelper {
       return false;
     }
 
-    return placeholders.remove(identifier.toLowerCase()) != null;
+    return placeholders.remove(identifier.toLowerCase(Locale.ROOT)) != null;
   }
 
   /** Unregister all placeholders */
   public void unregisterAll() {
     placeholders.clear();
-    ACTIVE_HELPERS.remove(scriptName);
+    ACTIVE_HELPERS.remove(scriptName, this); // a reload may have registered its own by now
 
     if (expansion != null && papiAvailable) {
       try {
@@ -138,7 +143,8 @@ public class PlaceholderHelper {
    * @return The placeholder value or null
    */
   public String getPlaceholder(String identifier, OfflinePlayer player, String params) {
-    BiFunction<OfflinePlayer, String, String> handler = placeholders.get(identifier.toLowerCase());
+    BiFunction<OfflinePlayer, String, String> handler =
+        placeholders.get(identifier.toLowerCase(Locale.ROOT));
     if (handler != null) {
       try {
         return handler.apply(player, params);
@@ -176,11 +182,7 @@ public class PlaceholderHelper {
     }
 
     try {
-      Class<?> papiClass = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-      return (String)
-          papiClass
-              .getMethod("setPlaceholders", OfflinePlayer.class, String.class)
-              .invoke(null, player, text);
+      return (String) setPlaceholders.invoke(null, player, text);
     } catch (Exception e) {
       plugin.getLogger().log(Level.WARNING, "[" + scriptName + "] Failed to parse placeholders", e);
       return text;
@@ -243,7 +245,7 @@ public class PlaceholderHelper {
         MethodVisitor mv =
             cw.visitMethod(Opcodes.ACC_PUBLIC, "getIdentifier", "()Ljava/lang/String;", null, null);
         mv.visitCode();
-        mv.visitLdcInsn(scriptName.toLowerCase());
+        mv.visitLdcInsn(scriptName.toLowerCase(Locale.ROOT));
         mv.visitInsn(Opcodes.ARETURN);
         mv.visitMaxs(1, 1);
         mv.visitEnd();
@@ -342,15 +344,7 @@ public class PlaceholderHelper {
       cw.visitEnd();
       byte[] bytecode = cw.toByteArray();
 
-      ClassLoader loader =
-          new ClassLoader(plugin.getClass().getClassLoader()) {
-            public Class<?> define(String name, byte[] b) {
-              return defineClass(name, b, 0, b.length);
-            }
-          };
-
-      return ((ByteArrayClassLoader)
-              (Object) new ByteArrayClassLoader(plugin.getClass().getClassLoader()))
+      return new ByteArrayClassLoader(plugin.getClass().getClassLoader())
           .define(internalName.replace('/', '.'), bytecode);
     } catch (Exception e) {
       plugin

@@ -46,9 +46,7 @@ public class UnloadSubCommand extends SubCommand {
     }
 
     String scriptKey = rawTarget;
-    if (!scriptKey.endsWith(".java")) {
-      scriptKey += ".java";
-    }
+    scriptKey = plugin.getScriptManager().resolveScriptKey(scriptKey);
 
     sender.sendMessage(
         Component.text("Unloading script: " + scriptKey).color(NamedTextColor.YELLOW));

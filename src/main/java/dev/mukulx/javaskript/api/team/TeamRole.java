@@ -127,7 +127,7 @@ public enum TeamRole {
       return fallback;
     }
     try {
-      return TeamRole.valueOf(name.trim().toUpperCase());
+      return TeamRole.valueOf(name.trim().toUpperCase(java.util.Locale.ROOT));
     } catch (IllegalArgumentException e) {
       return fallback;
     }

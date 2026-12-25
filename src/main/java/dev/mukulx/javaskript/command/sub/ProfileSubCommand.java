@@ -80,7 +80,7 @@ public class ProfileSubCommand extends SubCommand {
       return;
     }
 
-    String action = args[1].toLowerCase();
+    String action = args[1].toLowerCase(Locale.ROOT);
 
     if (action.equals("start")) {
       int duration = 60;
@@ -192,7 +192,7 @@ public class ProfileSubCommand extends SubCommand {
             .map(d -> d + "/")
             .collect(Collectors.toList());
     if (args.length == 2) {
-      String arg1 = args[1].toLowerCase();
+      String arg1 = args[1].toLowerCase(Locale.ROOT);
       List<String> suggestions =
           new ArrayList<>(Arrays.asList("start", "stop", "top", "dump", "reset"));
       suggestions.addAll(subdirs);
@@ -205,7 +205,7 @@ public class ProfileSubCommand extends SubCommand {
         }
       }
       return suggestions.stream()
-          .filter(s -> s.toLowerCase().startsWith(arg1))
+          .filter(s -> s.toLowerCase(Locale.ROOT).startsWith(arg1))
           .distinct()
           .collect(Collectors.toList());
     } else if (args.length == 3 && args[1].equalsIgnoreCase("start")) {

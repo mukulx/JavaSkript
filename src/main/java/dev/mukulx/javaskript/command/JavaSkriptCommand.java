@@ -53,7 +53,7 @@ public class JavaSkriptCommand implements CommandExecutor, TabCompleter {
     }
 
     try {
-      subCommands.getOrDefault(args[0].toLowerCase(), help).execute(sender, args);
+      subCommands.getOrDefault(args[0].toLowerCase(Locale.ROOT), help).execute(sender, args);
     } catch (Throwable t) {
       plugin
           .getLogger()
@@ -76,11 +76,11 @@ public class JavaSkriptCommand implements CommandExecutor, TabCompleter {
 
     if (args.length == 1) {
       return subCommands.keySet().stream()
-          .filter(s -> s.startsWith(args[0].toLowerCase()))
+          .filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT)))
           .collect(Collectors.toList());
     }
 
-    SubCommand sub = subCommands.get(args[0].toLowerCase());
+    SubCommand sub = subCommands.get(args[0].toLowerCase(Locale.ROOT));
     return sub == null ? List.of() : sub.complete(sender, args);
   }
 }

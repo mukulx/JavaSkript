@@ -106,7 +106,10 @@ public class BossBarHelper {
     Runnable hideThis = () -> hideIfCurrent(player, bossBar);
     Object task;
     if (ServerUtil.isFolia()) {
-      task = player.getScheduler().runDelayed(plugin, t -> hideThis.run(), null, delayTicks);
+      task =
+          player
+              .getScheduler()
+              .runDelayed(plugin, t -> hideThis.run(), null, Math.max(1, delayTicks));
     } else {
       task = Bukkit.getScheduler().runTaskLater(plugin, hideThis, delayTicks);
     }
