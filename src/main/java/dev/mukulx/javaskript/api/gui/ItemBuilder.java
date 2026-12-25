@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api.gui;
 
+import dev.mukulx.javaskript.util.TextUtil;
 import java.util.*;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
@@ -25,7 +26,7 @@ import org.bukkit.potion.PotionType;
  */
 public class ItemBuilder implements Cloneable {
 
-  private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.legacyAmpersand();
 

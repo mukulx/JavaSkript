@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api;
 
+import dev.mukulx.javaskript.util.TextUtil;
 import java.time.Duration;
 import java.util.Collection;
 import net.kyori.adventure.text.Component;
@@ -14,7 +15,7 @@ public class TitleHelper {
   private final MiniMessage miniMessage;
 
   public TitleHelper() {
-    this.miniMessage = MiniMessage.miniMessage();
+    this.miniMessage = TextUtil.miniMessage();
   }
 
   private Component toComponent(String text) {

@@ -1,8 +1,10 @@
 package dev.mukulx.javaskript.util;
 
+import dev.mukulx.javaskript.api.Icon;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 
 /**
@@ -11,11 +13,17 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
  */
 public final class TextUtil {
 
-  private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+  private static final MiniMessage MINI_MESSAGE =
+      MiniMessage.builder().tags(TagResolver.resolver(TagResolver.standard(), Icon.TAG)).build();
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.builder().character('&').hexColors().build();
 
   private TextUtil() {}
+
+  /** MiniMessage with the {@code <icon:...>} tag. */
+  public static MiniMessage miniMessage() {
+    return MINI_MESSAGE;
+  }
 
   /** Parse legacy colour codes only, written with either {@code &} or {@code §}. */
   public static Component legacy(String input) {

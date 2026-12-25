@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.api.chat;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
+import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import java.time.Duration;
 import java.util.List;
@@ -39,7 +40,7 @@ import org.bukkit.event.Listener;
  */
 public class ChatHelper implements Listener {
 
-  private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.builder().character('&').hexColors().build();
   private static final PlainTextComponentSerializer PLAIN_SERIALIZER =
