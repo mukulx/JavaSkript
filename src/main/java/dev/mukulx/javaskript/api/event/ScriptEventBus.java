@@ -62,7 +62,7 @@ public class ScriptEventBus {
     if (eventName == null || eventName.isEmpty()) {
       return new CustomEventContext("", args);
     }
-    String key = eventName.toLowerCase();
+    String key = eventName.toLowerCase(Locale.ROOT);
     CustomEventContext ctx = new CustomEventContext(eventName, args);
 
     List<BusSubscription> subs = listeners.get(key);
@@ -70,10 +70,13 @@ public class ScriptEventBus {
       return ctx;
     }
 
-    List<BusSubscription> toRemove = null;
     for (BusSubscription sub : subs) {
       if (ctx.isCancelled()) {
         break;
+      }
+      // Removed before it runs, so a one-time listener that fires the event again is not re-entered
+      if (sub.isOnce() && !subs.remove(sub)) {
+        continue;
       }
       try {
         sub.getHandler().accept(ctx);
@@ -81,18 +84,7 @@ public class ScriptEventBus {
         dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
             plugin, sub.getScriptKey(), "event listener for '" + eventName + "'", t);
       }
-      if (sub.isOnce()) {
-        if (toRemove == null) {
-          toRemove = new ArrayList<>();
-        }
-        toRemove.add(sub);
-      }
     }
-
-    if (toRemove != null) {
-      subs.removeAll(toRemove);
-    }
-
     return ctx;
   }
 
@@ -127,7 +119,7 @@ public class ScriptEventBus {
     if (eventName == null || handler == null) {
       return null;
     }
-    String key = eventName.toLowerCase();
+    String key = eventName.toLowerCase(Locale.ROOT);
     BusSubscription sub =
         new BusSubscription(scriptKey != null ? scriptKey : "unknown", eventName, handler, once);
     listeners.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>()).add(sub);
@@ -143,7 +135,7 @@ public class ScriptEventBus {
     if (sub == null) {
       return;
     }
-    String key = sub.getEventName().toLowerCase();
+    String key = sub.getEventName().toLowerCase(Locale.ROOT);
     List<BusSubscription> subs = listeners.get(key);
     if (subs != null) {
       subs.remove(sub);
