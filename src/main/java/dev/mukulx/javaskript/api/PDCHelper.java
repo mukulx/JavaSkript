@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -45,7 +46,7 @@ public class PDCHelper {
   public PDCHelper(JavaSkriptPlugin plugin, String defaultNamespace) {
     this.plugin = plugin;
     this.defaultNamespace =
-        defaultNamespace != null ? defaultNamespace.toLowerCase() : "javaskript";
+        defaultNamespace != null ? defaultNamespace.toLowerCase(Locale.ROOT) : "javaskript";
   }
 
   // ==========================================
@@ -71,7 +72,7 @@ public class PDCHelper {
               return parsed;
             }
           }
-          String normalized = PDC_KEY_CLEANER.matcher(k.toLowerCase()).replaceAll("_");
+          String normalized = PDC_KEY_CLEANER.matcher(k.toLowerCase(Locale.ROOT)).replaceAll("_");
           return new NamespacedKey(plugin, normalized);
         });
   }

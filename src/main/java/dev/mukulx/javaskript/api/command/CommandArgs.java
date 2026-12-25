@@ -107,7 +107,7 @@ public final class CommandArgs {
         },
         (s, in) -> {
           return List.of("true", "false").stream()
-              .filter(v -> v.startsWith(in.toLowerCase()))
+              .filter(v -> v.startsWith(in.toLowerCase(Locale.ROOT)))
               .collect(Collectors.toList());
         });
   }
@@ -132,10 +132,10 @@ public final class CommandArgs {
           return target;
         },
         (s, in) -> {
-          String lower = in.toLowerCase();
+          String lower = in.toLowerCase(Locale.ROOT);
           return Bukkit.getOnlinePlayers().stream()
               .map(Player::getName)
-              .filter(pName -> pName.toLowerCase().startsWith(lower))
+              .filter(pName -> pName.toLowerCase(Locale.ROOT).startsWith(lower))
               .sorted()
               .collect(Collectors.toList());
         });
@@ -175,9 +175,9 @@ public final class CommandArgs {
         (s, in) -> {
           Collection<String> choices = choiceSupplier.get();
           if (choices == null) return List.of();
-          String lower = in.toLowerCase();
+          String lower = in.toLowerCase(Locale.ROOT);
           return choices.stream()
-              .filter(c -> c.toLowerCase().startsWith(lower))
+              .filter(c -> c.toLowerCase(Locale.ROOT).startsWith(lower))
               .sorted()
               .collect(Collectors.toList());
         });
@@ -210,9 +210,9 @@ public final class CommandArgs {
           if (tabCompleter == null) return List.of();
           Collection<String> coll = tabCompleter.get();
           if (coll == null) return List.of();
-          String lower = in.toLowerCase();
+          String lower = in.toLowerCase(Locale.ROOT);
           return coll.stream()
-              .filter(c -> c.toLowerCase().startsWith(lower))
+              .filter(c -> c.toLowerCase(Locale.ROOT).startsWith(lower))
               .collect(Collectors.toList());
         });
   }

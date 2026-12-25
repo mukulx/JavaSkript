@@ -68,14 +68,14 @@ public class SubcommandBuilder {
   }
 
   public SubcommandBuilder subcommand(String name, Consumer<SubcommandBuilder> consumer) {
-    SubcommandBuilder sub = new SubcommandBuilder(name.toLowerCase());
+    SubcommandBuilder sub = new SubcommandBuilder(name.toLowerCase(Locale.ROOT));
     consumer.accept(sub);
-    this.subcommands.put(name.toLowerCase(), sub);
+    this.subcommands.put(name.toLowerCase(Locale.ROOT), sub);
     return this;
   }
 
   public SubcommandBuilder subcommand(SubcommandBuilder sub) {
-    this.subcommands.put(sub.getName().toLowerCase(), sub);
+    this.subcommands.put(sub.getName().toLowerCase(Locale.ROOT), sub);
     return this;
   }
 
@@ -147,7 +147,7 @@ public class SubcommandBuilder {
 
     // Check if next token matches a nested subcommand
     if (remaining > 0) {
-      String subToken = args[offset].toLowerCase();
+      String subToken = args[offset].toLowerCase(Locale.ROOT);
       SubcommandBuilder sub = subcommands.get(subToken);
       if (sub != null) {
         return sub.execute(sender, label, args, offset + 1);
@@ -173,7 +173,7 @@ public class SubcommandBuilder {
         }
         try {
           Object val = currentArg.parse(sender, greedy.toString());
-          parsed.put(currentArg.getName().toLowerCase(), val);
+          parsed.put(currentArg.getName().toLowerCase(Locale.ROOT), val);
         } catch (CommandArgumentException e) {
           sender.sendMessage(Component.text(e.getMessage(), NamedTextColor.RED));
           return true;
@@ -183,7 +183,7 @@ public class SubcommandBuilder {
       } else {
         try {
           Object val = currentArg.parse(sender, args[i]);
-          parsed.put(currentArg.getName().toLowerCase(), val);
+          parsed.put(currentArg.getName().toLowerCase(Locale.ROOT), val);
         } catch (CommandArgumentException e) {
           sender.sendMessage(Component.text(e.getMessage(), NamedTextColor.RED));
           return true;
@@ -235,7 +235,7 @@ public class SubcommandBuilder {
 
     // Completing subcommands
     if (remaining == 1) {
-      String partial = args[offset].toLowerCase();
+      String partial = args[offset].toLowerCase(Locale.ROOT);
       List<String> list = new ArrayList<>();
 
       // Add subcommands matching partial
@@ -258,7 +258,7 @@ public class SubcommandBuilder {
 
     // Nested subcommand completion
     if (remaining > 1) {
-      String subToken = args[offset].toLowerCase();
+      String subToken = args[offset].toLowerCase(Locale.ROOT);
       SubcommandBuilder sub = subcommands.get(subToken);
       if (sub != null) {
         return sub.tabComplete(sender, label, args, offset + 1);

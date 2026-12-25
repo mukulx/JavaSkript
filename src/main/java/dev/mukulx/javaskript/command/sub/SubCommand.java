@@ -29,7 +29,7 @@ public abstract class SubCommand {
   /** {@code all} (optional), folders and the given script keys, filtered by what is typed. */
   protected List<String> suggestScripts(
       String[] args, boolean includeAll, Collection<String> keys) {
-    String partial = joinArgs(args, 1).toLowerCase();
+    String partial = joinArgs(args, 1).toLowerCase(Locale.ROOT);
     List<String> suggestions = new ArrayList<>();
     if (includeAll) {
       suggestions.add("all");
@@ -37,7 +37,7 @@ public abstract class SubCommand {
     }
     keys.forEach(k -> suggestions.add(k.replace(".java", "")));
     return suggestions.stream()
-        .filter(s -> s.toLowerCase().startsWith(partial))
+        .filter(s -> s.toLowerCase(Locale.ROOT).startsWith(partial))
         .collect(Collectors.toList());
   }
 

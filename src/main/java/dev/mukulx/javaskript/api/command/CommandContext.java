@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.api.command;
 
 import dev.mukulx.javaskript.util.TextUtil;
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -73,17 +74,17 @@ public class CommandContext {
   }
 
   public boolean has(String name) {
-    return arguments.containsKey(name.toLowerCase());
+    return arguments.containsKey(name.toLowerCase(Locale.ROOT));
   }
 
   @SuppressWarnings("unchecked")
   public <T> T get(String name) {
-    return (T) arguments.get(name.toLowerCase());
+    return (T) arguments.get(name.toLowerCase(Locale.ROOT));
   }
 
   @SuppressWarnings("unchecked")
   public <T> T getOrDefault(String name, T defaultValue) {
-    Object val = arguments.get(name.toLowerCase());
+    Object val = arguments.get(name.toLowerCase(Locale.ROOT));
     if (val == null) {
       return defaultValue;
     }
@@ -91,12 +92,12 @@ public class CommandContext {
   }
 
   public String getString(String name) {
-    Object val = arguments.get(name.toLowerCase());
+    Object val = arguments.get(name.toLowerCase(Locale.ROOT));
     return val != null ? val.toString() : null;
   }
 
   public int getInt(String name) {
-    Object val = arguments.get(name.toLowerCase());
+    Object val = arguments.get(name.toLowerCase(Locale.ROOT));
     if (val instanceof Number n) {
       return n.intValue();
     }
@@ -104,7 +105,7 @@ public class CommandContext {
   }
 
   public double getDouble(String name) {
-    Object val = arguments.get(name.toLowerCase());
+    Object val = arguments.get(name.toLowerCase(Locale.ROOT));
     if (val instanceof Number n) {
       return n.doubleValue();
     }
@@ -112,7 +113,7 @@ public class CommandContext {
   }
 
   public boolean getBoolean(String name) {
-    Object val = arguments.get(name.toLowerCase());
+    Object val = arguments.get(name.toLowerCase(Locale.ROOT));
     if (val instanceof Boolean b) {
       return b;
     }
@@ -120,7 +121,7 @@ public class CommandContext {
   }
 
   public Player getPlayer(String name) {
-    Object val = arguments.get(name.toLowerCase());
+    Object val = arguments.get(name.toLowerCase(Locale.ROOT));
     if (val instanceof Player p) {
       return p;
     }

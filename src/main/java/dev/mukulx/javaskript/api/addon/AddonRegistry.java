@@ -28,7 +28,7 @@ public class AddonRegistry {
    */
   public void registerAddon(JavaSkriptAddon addon) {
     if (addon == null || addon.getName() == null) return;
-    String key = addon.getName().toLowerCase();
+    String key = addon.getName().toLowerCase(Locale.ROOT);
     addons.put(key, addon);
     try {
       addon.onEnable(plugin.getAPI());
@@ -49,7 +49,7 @@ public class AddonRegistry {
    */
   public void unregisterAddon(JavaSkriptAddon addon) {
     if (addon == null || addon.getName() == null) return;
-    String key = addon.getName().toLowerCase();
+    String key = addon.getName().toLowerCase(Locale.ROOT);
     if (addons.remove(key) != null) {
       try {
         addon.onDisable(plugin.getAPI());
@@ -87,7 +87,7 @@ public class AddonRegistry {
    */
   public void registerInjector(String fieldName, FieldInjector<?> injector) {
     if (fieldName != null && injector != null) {
-      nameInjectors.put(fieldName.toLowerCase(), injector);
+      nameInjectors.put(fieldName.toLowerCase(Locale.ROOT), injector);
     }
   }
 
@@ -132,7 +132,7 @@ public class AddonRegistry {
     }
 
     // 2. Direct name match
-    FieldInjector<?> nameInj = nameInjectors.get(fieldName.toLowerCase());
+    FieldInjector<?> nameInj = nameInjectors.get(fieldName.toLowerCase(Locale.ROOT));
     if (nameInj != null) {
       try {
         Object val = nameInj.provide(instance, fieldType, fieldName);

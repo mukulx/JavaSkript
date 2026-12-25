@@ -123,4 +123,9 @@ public class MannequinListener implements Listener {
     UUID uuid = event.getEntity().getUniqueId();
     REGISTRY.remove(uuid);
   }
+
+  @EventHandler(priority = EventPriority.MONITOR)
+  public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+    LAST_CLICK.remove(event.getPlayer().getUniqueId());
+  }
 }

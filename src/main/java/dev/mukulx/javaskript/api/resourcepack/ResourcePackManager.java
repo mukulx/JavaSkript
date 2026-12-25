@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -109,7 +110,7 @@ public final class ResourcePackManager implements Listener {
   public ResourcePack registerExternal(
       String owner, String name, String url, String sha1, int priority, Boolean required) {
     URI uri = checkUrl(url);
-    String hash = sha1 != null ? sha1.toLowerCase() : "";
+    String hash = sha1 != null ? sha1.toLowerCase(Locale.ROOT) : "";
     if (!SHA1.matcher(hash).matches()) {
       throw new IllegalArgumentException("Invalid SHA-1 for pack " + name + ": " + sha1);
     }

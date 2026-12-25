@@ -1105,7 +1105,7 @@ public class CustomMannequin {
 
   public CustomMannequin pdc(String key, String value) {
     if (spawned && entity != null && key != null && value != null) {
-      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase());
+      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
       entity.getPersistentDataContainer().set(nsKey, PersistentDataType.STRING, value);
     }
     return this;
@@ -1113,7 +1113,7 @@ public class CustomMannequin {
 
   public CustomMannequin pdc(String key, int value) {
     if (spawned && entity != null && key != null) {
-      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase());
+      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
       entity.getPersistentDataContainer().set(nsKey, PersistentDataType.INTEGER, value);
     }
     return this;
@@ -1121,7 +1121,7 @@ public class CustomMannequin {
 
   public String getPdcString(String key) {
     if (spawned && entity != null && key != null) {
-      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase());
+      NamespacedKey nsKey = new NamespacedKey(plugin, key.toLowerCase(Locale.ROOT));
       return entity.getPersistentDataContainer().get(nsKey, PersistentDataType.STRING);
     }
     return null;

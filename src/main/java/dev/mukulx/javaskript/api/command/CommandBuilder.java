@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api.command;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -20,7 +21,7 @@ public class CommandBuilder extends SubcommandBuilder implements CommandExecutor
   private boolean registered = false;
 
   public CommandBuilder(String name, CommandHelper helper) {
-    super(name.toLowerCase());
+    super(name.toLowerCase(Locale.ROOT));
     this.helper = helper;
   }
 

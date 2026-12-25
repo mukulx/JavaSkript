@@ -17,6 +17,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -91,7 +92,7 @@ public final class ResourcePackBuilder {
 
   /** A valid namespace from any owner name: {@code PvP/Arena} becomes {@code pvp_arena}. */
   static String toNamespace(String owner) {
-    String namespace = owner.toLowerCase().replaceAll("[^a-z0-9_.-]", "_");
+    String namespace = owner.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
     return namespace.isEmpty() ? "javaskript" : namespace;
   }
 
