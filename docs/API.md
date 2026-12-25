@@ -1142,6 +1142,8 @@ scripts:
     delay-ms: 500 # wait after the last save
 ```
 
+Compiled scripts are kept in `plugins/JavaSkript/cache/scripts/`. A script is compiled again only when its source, its dependencies, the server or an installed plugin changed. The folder can be deleted at any time.
+
 ### Script Settings
 
 ```yaml
@@ -1542,12 +1544,13 @@ import com.zaxxer.hikari.HikariDataSource;
 2. Downloads JARs from Maven Central
 3. Caches them in `plugins/JavaSkript/libs/`
 4. Adds them to the script's classpath
-5. Resolves transitive dependencies automatically
+5. Resolves what those libraries need themselves, at every level, following parent POMs, BOMs and exclusions. When two libraries want different versions, the one declared closest to your script wins
 
 ### Notes
 
 - Dependencies are downloaded on first load (may take a few seconds)
-- Cached dependencies are reused across reloads
+- Cached dependencies are reused across reloads and restarts, also without internet access
+- Add the version you want as your own `@dependency` line if a library picks one you do not want
 - Use exact versions for reproducibility
 - Check Maven Central for available versions
 

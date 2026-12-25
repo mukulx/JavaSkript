@@ -9,7 +9,31 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - **Custom Economies:** `Economy.setProvider` lets a script provide the main economy for `Economy`, team banks and Vault. Script-registered providers and currencies are released when the script unloads.
 - **Teams:** `rename` and `transferLeadership` on `TeamHelper`, `save` refreshes tab names, team metadata is persisted, and team banks can use a registered currency (`modules.teams.bank.currency`).
 
+### Performance
+- Compiled scripts are cached on disk, so a restart no longer compiles scripts that have not changed.
+- Scripts that do need compiling are compiled several at a time when loading a folder or all scripts.
+- Profiling a busy event or task no longer allocates or looks anything up per call.
+- Persistent variables are written once per burst of changes instead of once per change.
+
 ### Bug Fixes
+- Enabling or disabling scripts and folders never overwrites a file with the same name.
+- `disable`, `unload`, `load` and `info` accept the short name of a script in a subfolder, and disabling by short name also unloads it.
+- A script that fails with an error such as a missing class no longer stops the other scripts from loading, and a failed reload always brings the previous version back.
+- A script whose first class contains a public nested class compiles.
+- Moving or deleting a folder unloads its scripts; deleting a disabled copy no longer unloads the active script.
+- Maven dependencies of dependencies are resolved at every level, with parent POMs, BOMs and exclusions, and stay available offline.
+- Unloading a script always releases its resources and no longer hangs on a busy `ExecutorService`.
+- Whole numbers in persistent variables keep their type after a restart, and one value that cannot be saved no longer blocks the others.
+- A config with invalid YAML is backed up before it can be overwritten.
+- Async database statements run in the order they were issued and finish before the script unloads.
+- Holograms come back after their chunk was unloaded.
+- Chat prompts no longer cancel a newer prompt when they time out, and answering a confirmation retires both buttons.
+- One-time and limited event listeners cannot run more often than allowed.
+- A cancelled team create or join event no longer removes the player from their current team.
+- Values containing `&` no longer break MiniMessage formatting in `messages.yml`.
+- Action bars and boss bars accept a delay of 0 on Folia.
+- Commands and names work on servers with a Turkish locale.
+- The update check compares version numbers and stays quiet without internet access.
 - Economy no longer overwrites a balance with the starting balance when the database is briefly unavailable, and failed saves are reported instead of succeeding.
 - Team messages now use the `teams.*` keys from `messages.yml`; none of them could be changed before.
 - Queued team saves are written on shutdown instead of being dropped after a 3 second stall.
