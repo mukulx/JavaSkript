@@ -403,7 +403,7 @@ public class ItemBuilder implements Cloneable {
     if (meta != null && key != null && value != null) {
       meta.getPersistentDataContainer()
           .set(
-              new NamespacedKey("javaskript", key.toLowerCase().replace(" ", "_")),
+              new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")),
               PersistentDataType.STRING,
               value);
     }
@@ -414,7 +414,7 @@ public class ItemBuilder implements Cloneable {
     if (meta != null && key != null) {
       meta.getPersistentDataContainer()
           .set(
-              new NamespacedKey("javaskript", key.toLowerCase().replace(" ", "_")),
+              new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")),
               PersistentDataType.INTEGER,
               value);
     }
@@ -425,7 +425,7 @@ public class ItemBuilder implements Cloneable {
     if (meta != null && key != null) {
       meta.getPersistentDataContainer()
           .set(
-              new NamespacedKey("javaskript", key.toLowerCase().replace(" ", "_")),
+              new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")),
               PersistentDataType.DOUBLE,
               value);
     }
@@ -436,7 +436,7 @@ public class ItemBuilder implements Cloneable {
     if (meta != null && key != null) {
       meta.getPersistentDataContainer()
           .set(
-              new NamespacedKey("javaskript", key.toLowerCase().replace(" ", "_")),
+              new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")),
               PersistentDataType.BYTE,
               (byte) (value ? 1 : 0));
     }
@@ -446,7 +446,10 @@ public class ItemBuilder implements Cloneable {
   public <T, Z> ItemBuilder pdc(String key, PersistentDataType<T, Z> type, Z value) {
     if (meta != null && key != null && type != null && value != null) {
       meta.getPersistentDataContainer()
-          .set(new NamespacedKey("javaskript", key.toLowerCase().replace(" ", "_")), type, value);
+          .set(
+              new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")),
+              type,
+              value);
     }
     return this;
   }
@@ -454,7 +457,7 @@ public class ItemBuilder implements Cloneable {
   public boolean hasPdc(String key) {
     if (meta == null || key == null) return false;
     return meta.getPersistentDataContainer()
-        .has(new NamespacedKey("javaskript", key.toLowerCase().replace(" ", "_")));
+        .has(new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")));
   }
 
   // ==========================================
