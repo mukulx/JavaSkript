@@ -55,7 +55,9 @@ class MannequinBehaviorTest {
     when(created.getUniqueId()).thenReturn(id);
     when(created.getName()).thenReturn("Alex");
     when(created.getLocation()).thenReturn(new Location(world, 2, 64, 0));
-    doAnswer(call -> heard.add(call.getArgument(0))).when(created).sendMessage(any(Component.class));
+    doAnswer(call -> heard.add(call.getArgument(0)))
+        .when(created)
+        .sendMessage(any(Component.class));
     EntityScheduler scheduler = mock(EntityScheduler.class);
     when(created.getScheduler()).thenReturn(scheduler);
     when(scheduler.runDelayed(any(), any(), any(), anyLong()))
@@ -217,7 +219,8 @@ class MannequinBehaviorTest {
               return null;
             })
         .when(entity)
-        .setRotation(org.mockito.ArgumentMatchers.anyFloat(), org.mockito.ArgumentMatchers.anyFloat());
+        .setRotation(
+            org.mockito.ArgumentMatchers.anyFloat(), org.mockito.ArgumentMatchers.anyFloat());
     when(entity.getTrackedBy()).thenReturn(Set.of());
     return entity;
   }

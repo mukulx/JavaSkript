@@ -1333,14 +1333,18 @@ public class CustomMannequin {
     Hologram removed = hologram;
     hologram = null;
     if (removed != null) {
-      runAt(removed.getLocation(), removed::remove);
+      removed.remove();
     }
   }
 
   private void moveHologram() {
     Hologram moved = hologram;
-    if (moved != null) {
-      moved.teleport(aboveName(moved));
+    if (moved == null) return;
+    Location target = aboveName(moved);
+    Location current = moved.getLocation();
+    // On Folia a teleport takes the entities out of the world for a moment, even on the spot
+    if (current.getWorld() != target.getWorld() || current.distanceSquared(target) > 0.0001) {
+      moved.teleport(target);
     }
   }
 
