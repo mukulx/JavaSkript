@@ -8,12 +8,19 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - **NPC behavior:** Mannequins can hold conversations with clickable answers (`talk`), look at nearby players (`lookAtPlayers`), patrol or walk to a point (`walk`, `walkTo`), show text above their name (`hologram`), run commands on click (`command`, `consoleCommand`), limit clicks (`clickCooldown`) and be shown to certain players only (`visibleTo`, `hideFrom`).
 - `Hologram.onSpawn` configures the display entities of a hologram each time they spawn.
 
+### Performance
+- Scripts are compiled in the background while the server starts. On Folia, compiling no longer stalls the global region.
+- `/js load`, `reload` and `restart` compile in the background before they stop the running scripts, for folders and `all` too.
+
 ### Bug Fixes
 - Mannequins come back and stay clickable after their chunk was unloaded, and one removed while its chunk is unloaded no longer returns.
 - `lookAt` aims from eye to eye instead of tilting the head too far up.
 - `pdc` values set before `spawn()` are kept.
 - Click handlers work on mannequins from `wrap`, and an error in a handler shows the script line.
-- Mannequins are removed on Folia when their script unloads.
+- Mannequins and holograms are removed on Folia when their script unloads.
+- Scripts that register advancements can be reloaded; the old advancement stayed in memory and blocked its key.
+- Holograms no longer disappear or stay behind on Folia when they are removed or restored during a teleport.
+- No more warning about the Adventure Examination API on Minecraft 26.x.
 
 ## [2.1.1] - 2026-12-25
 

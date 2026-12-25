@@ -12,7 +12,9 @@ Unlike traditional scripting languages, JavaSkript compiles your code directly i
 
 JavaSkript requires Paper or Folia to work. You heard it right, Spigot and CraftBukkit do not work.
 
-Java 21 or higher is required.
+Java 21 or higher is required; Minecraft 26.x itself needs Java 25.
+
+Tested on Paper 1.21.11, 26.3 and 26.4.1, and on Folia 1.21.11 and 26.3.
 
 ## Downloads
 
