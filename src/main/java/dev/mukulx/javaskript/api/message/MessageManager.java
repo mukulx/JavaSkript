@@ -17,9 +17,12 @@ import org.bukkit.configuration.file.YamlConfiguration;
  */
 public class MessageManager {
 
+  private static final java.util.regex.Pattern LEGACY_CODE =
+      java.util.regex.Pattern.compile("[&§][0-9a-fk-orxA-FK-ORX#]");
+
   private final JavaSkriptPlugin plugin;
   private final File messagesFile;
-  private FileConfiguration config;
+  private volatile FileConfiguration config;
   private final MiniMessage miniMessage;
 
   public MessageManager(JavaSkriptPlugin plugin) {
@@ -63,6 +66,8 @@ public class MessageManager {
     if (raw == null) {
       return Component.empty();
     }
+    // Decided by the message itself, so a team called "R&B" does not switch the format
+    boolean legacy = LEGACY_CODE.matcher(raw).find();
 
     if (replacements != null && replacements.length >= 2) {
       for (int i = 0; i < replacements.length - 1; i += 2) {
@@ -70,12 +75,12 @@ public class MessageManager {
         String val = replacements[i + 1];
         if (key != null && val != null) {
           // Escape player-controlled text so it cannot inject MiniMessage tags or click events.
-          raw = raw.replace(key, escapeMiniMessage(val));
+          raw = raw.replace(key, legacy ? val : escapeMiniMessage(val));
         }
       }
     }
 
-    return parse(raw);
+    return render(raw, legacy);
   }
 
   /** Parse message with a map of placeholders. */
@@ -84,17 +89,19 @@ public class MessageManager {
     if (raw == null) {
       return Component.empty();
     }
+    // Decided by the message itself, so a team called "R&B" does not switch the format
+    boolean legacy = LEGACY_CODE.matcher(raw).find();
 
     if (placeholders != null) {
       for (Map.Entry<String, String> entry : placeholders.entrySet()) {
         if (entry.getKey() != null && entry.getValue() != null) {
-          String safeValue = escapeMiniMessage(entry.getValue());
+          String safeValue = legacy ? entry.getValue() : escapeMiniMessage(entry.getValue());
           raw = raw.replace("{" + entry.getKey() + "}", safeValue);
         }
       }
     }
 
-    return parse(raw);
+    return render(raw, legacy);
   }
 
   /** Send a configured message directly to a CommandSender. */
@@ -121,7 +128,14 @@ public class MessageManager {
       return Component.empty();
     }
     // If message contains legacy section codes, translate them first
-    if (message.contains("§") || message.contains("&")) {
+    return render(message, LEGACY_CODE.matcher(message).find());
+  }
+
+  private Component render(String message, boolean legacy) {
+    if (message.isEmpty()) {
+      return Component.empty();
+    }
+    if (legacy) {
       message = message.replace('&', '§');
       return LegacyComponentSerializer.legacySection().deserialize(message);
     }
