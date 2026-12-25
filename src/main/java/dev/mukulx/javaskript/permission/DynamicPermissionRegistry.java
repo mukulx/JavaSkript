@@ -14,6 +14,8 @@ public class DynamicPermissionRegistry {
   private final JavaSkriptPlugin plugin;
   private final PluginManager pluginManager;
   private final Map<String, Permission> registeredPermissions;
+  private final java.util.concurrent.atomic.AtomicBoolean recalculationPending =
+      new java.util.concurrent.atomic.AtomicBoolean();
 
   public DynamicPermissionRegistry(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -127,11 +129,13 @@ public class DynamicPermissionRegistry {
       return false;
     }
 
+    // Only what was registered here; a permission of another plugin stays
+    Permission perm = registeredPermissions.remove(permission);
     try {
-      Permission perm = pluginManager.getPermission(permission);
       if (perm != null) {
-        pluginManager.removePermission(perm);
-        registeredPermissions.remove(permission);
+        if (pluginManager.getPermission(permission) == perm) {
+          pluginManager.removePermission(perm);
+        }
 
         plugin.getLogger().info("Unregistered permission: " + permission);
 
@@ -259,6 +263,24 @@ public class DynamicPermissionRegistry {
 
   /** Recalculate permissions for all online players */
   private void recalculatePermissions() {
+    // Registering many permissions at once refreshes the players once
+    if (!plugin.isEnabled() || !recalculationPending.compareAndSet(false, true)) {
+      return;
+    }
+    try {
+      dev.mukulx.javaskript.util.ServerUtil.runLaterSync(
+          plugin,
+          () -> {
+            recalculationPending.set(false);
+            recalculateNow();
+          },
+          1L);
+    } catch (RuntimeException e) {
+      recalculationPending.set(false);
+    }
+  }
+
+  private void recalculateNow() {
     try {
       if (dev.mukulx.javaskript.util.ServerUtil.isFolia()) {
         for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
