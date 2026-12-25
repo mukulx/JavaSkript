@@ -51,11 +51,14 @@ public final class HologramChunkListener implements Listener {
             holograms.remove(hologram);
             return holograms.isEmpty() ? null : holograms;
           });
+    } else {
+      // Its world is gone, and the chunk can no longer be worked out from the location
+      SPAWNED.values().forEach(holograms -> holograms.remove(hologram));
     }
   }
 
   private static ChunkKey keyOf(Location location) {
-    if (location == null || location.getWorld() == null) {
+    if (location == null || !location.isWorldLoaded()) {
       return null;
     }
     return new ChunkKey(
@@ -76,7 +79,7 @@ public final class HologramChunkListener implements Listener {
       // One tick later, when the chunk is completely available
       Runnable restore =
           () -> {
-            if (hologram.isSpawned() && location.isChunkLoaded()) {
+            if (hologram.isSpawned() && location.isWorldLoaded() && location.isChunkLoaded()) {
               hologram.restore();
             }
           };

@@ -120,7 +120,7 @@ public class MannequinHelper {
     }
     double rSq = radius * radius;
     return activeMannequins.stream()
-        .filter(m -> m.isSpawned() && m.location() != null)
+        .filter(m -> m.isSpawned() && m.location() != null && m.location().isWorldLoaded())
         .filter(m -> m.location().getWorld().equals(location.getWorld()))
         .filter(m -> m.location().distanceSquared(location) <= rSq)
         .collect(Collectors.toList());

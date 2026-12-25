@@ -27,6 +27,7 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - A config with invalid YAML is backed up before it can be overwritten.
 - Async database statements run in the order they were issued and finish before the script unloads.
 - Holograms come back after their chunk was unloaded.
+- Searching for nearby holograms or mannequins no longer fails when one of them is in an unloaded world.
 - Chat prompts no longer cancel a newer prompt when they time out, and answering a confirmation retires both buttons.
 - One-time and limited event listeners cannot run more often than allowed.
 - A cancelled team create or join event no longer removes the player from their current team.
