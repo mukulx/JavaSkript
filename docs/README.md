@@ -70,6 +70,7 @@ src/main/resources/examples/ (on GitHub)
 ├── DatabaseExample.java      # SQLite database
 ├── SchedulerExample.java     # Task scheduling
 ├── ShopExample.java          # Short scripts: menu, sidebar, player data
+├── FormExample.java          # Dialogs with icons, inputs and buttons
 ├── GUIExample.java           # Interactive GUIs
 ├── PlaceholderExample.java   # Custom placeholders
 ├── PermissionExample.java    # Dynamic permissions

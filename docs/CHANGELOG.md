@@ -7,6 +7,8 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 ### Features
 - **Shorter scripts:** Common classes no longer need an `import`, and extending `Script` turns commands, events, tasks, messages and questions into one line each.
 - **Menus:** `Menu` finds its own size, adds pages to long lists, updates live items and has a back button.
+- **Icons in text:** `<icon:diamond>` shows an item, block, mob, potion effect or symbol, and `<icon:head:Name>` a player's face, in chat, dialogs, menus, sidebars and holograms. No resource pack needed.
+- **Dialog forms:** `Form` builds a dialog with icons, items, inputs and buttons in a few lines, with pages, back buttons and input checks that keep what the player typed.
 - **Player data:** `PlayerData.of(player).add("kills", 1)` is saved automatically and shared by all scripts, with rankings (`top`).
 - **Sidebar:** Text on the right side of the screen for each player (`SidebarHelper`), on Folia too.
 - **Errors in chat:** Players with `javaskript.admin` see script errors with file and line (`scripts.error-alerts`).
@@ -18,6 +20,9 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - `/js load`, `reload` and `restart` compile in the background before they stop the running scripts, for folders and `all` too.
 
 ### Bug Fixes
+- Pressing Esc in a dialog with inputs no longer submits it (`dialog.input` and `notice` with inputs).
+- Dialog buttons run on the player's thread on Folia, and an error in one shows the script line.
+- Dialog text accepts `&` colors like all other text.
 - Mannequins come back and stay clickable after their chunk was unloaded, and one removed while its chunk is unloaded no longer returns.
 - `lookAt` aims from eye to eye instead of tilting the head too far up.
 - `pdc` values set before `spawn()` are kept.

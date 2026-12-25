@@ -7,6 +7,8 @@ Complete reference for all JavaSkript APIs available to scripts.
 - [Short Scripts & Automatic Imports](#short-scripts-script--automatic-imports)
 - [PlayerData (Saved Values & Rankings)](#playerdata)
 - [Sidebar](#sidebar)
+- [Icons in Text](#icons)
+- [Form (Dialogs)](#form)
 
 1. [ScriptScheduler & Tasks](#scriptscheduler)
 2. [ScriptConfig & Storage](#scriptconfig)
@@ -71,6 +73,7 @@ public class Hello extends Script {
 | `ask(player, question, text -> ...)` | Ask for text in a window |
 | `confirm(player, question, () -> ...)` | Ask yes or no in a window |
 | `menu(title)`, `item(material, text)` | [Menus](#menu) |
+| `form(title)` | [Dialog](#form) with icons, inputs and buttons |
 | `sidebar(title, player -> lines)` | [Sidebar](#sidebar) for everyone |
 | `data(player)`, `top(key, amount)` | [Saved player data](#playerdata) |
 
@@ -130,6 +133,80 @@ sidebars.create("<gold>My Server", player -> List.of(
 - `remove()` - Remove it for good
 
 A player sees the sidebar that was shown last. When it is hidden, the one before returns, so an arena can show its own for a while. The client shows up to 15 lines.
+
+---
+
+## Icons
+
+Small pictures inside text, without a resource pack. They work wherever text is written: chat, dialogs, menus, sidebars, holograms, titles, boss bars and item names.
+
+```java
+send(player, "<icon:diamond> <aqua>You found a diamond");
+send(player, "<icon:head:" + player.getName() + "> joined");
+```
+
+| Tag | Shows |
+|-----|-------|
+| `<icon:diamond_sword>` | An item or block, by its Minecraft name |
+| `<icon:zombie>` | A mob, as its spawn egg |
+| `<icon:speed>` | A potion effect |
+| `<icon:head:Steve>` | The face of a player |
+| `<icon:heart>` | A symbol: `heart`, `half_heart`, `golden_heart`, `hardcore_heart`, `food`, `armor`, `bubble`, `check`, `cross`, `info`, `warning`, `search`, `link`, `music`, `news`, `language`, `invite`, `locked`, `unlocked`, `up`, `down`, `ping`, `ping_1` to `ping_5` |
+
+- In Java: `Icon.of(Material.DIAMOND)`, `Icon.of(player)`, `Icon.of("heart")`, `Icon.head("Steve")` return a `Component`.
+- A tag with an unknown name stays visible as written, so a typo is easy to see.
+- Chests, shields, beds, banners and mob heads have no flat picture in the game and show a similar one. `Form.item` and menus show the real item.
+- `<sprite:atlas:path>` from MiniMessage shows any other texture, also from your own resource pack. The game paints it in the color of the text around it, so write `<white><sprite:...></white>`.
+
+---
+
+## Form
+
+A dialog in a few lines. `Form.of(title)`, or `form(title)` in a `Script`:
+
+```java
+form("<icon:comparator> <gold>Settings")
+    .text("<gray>Changes are saved at once")
+    .textField("nick", "Nickname", player.getName(), 16)
+    .toggle("pvp", "PvP", true)
+    .slider("volume", "Volume", 0, 100, 50, 5)
+    .choice("team", "Team", "Red", "Blue")
+    .button(Material.LIME_DYE, "<green>Save\nShown when the mouse is over it", (p, answers) -> {
+      if (answers.text("nick").length() < 3) {
+        answers.retry("<red>The nickname is too short");   // Keeps what was typed
+        return;
+      }
+      data(p).set("volume", answers.whole("volume"));
+    })
+    .back(p -> openHub(p))
+    .open(player);
+```
+
+**Content**
+- `text(text)`, `text(player -> text)` - Lines of text
+- `item(material or item, text)` - The real item with text beside it
+
+**Inputs** - Read them with `answers.text(key)`, `bool(key)`, `number(key)` or `whole(key)`
+- `textField(key, label, start, maxLength)`, `textArea(...)` for several lines
+- `toggle(key, label, start)`, `slider(key, label, min, max, start, step)`
+- `choice(key, label, options...)`, or a map of names and the text shown for them
+
+Values are checked on the server: a slider is within its range, a choice is one of the options and text is not too long.
+
+**Buttons**
+- `button(text, player -> ...)` or `(player, answers) -> ...`
+- `button(icon, text, ...)` - With a picture: a material, item, player or icon name
+- `list(elements, element -> text, (player, element) -> ...)` - One button each, twelve to a page. Add `element -> icon` after the elements for pictures
+- `command(text, command)`, `link(text, url)`, `copy(text, value)`
+
+**Behavior**
+- A button closes the form unless it opens another window. `keepOpen()` shows it again instead.
+- `back(form)` or `back(player -> ...)` - The last button and Esc go back. `onClose(player -> ...)` runs when the player leaves.
+- `closeText(text)`, `columns(n)`, `buttonWidth(n)`, `noEscape()`
+- Forms close when their script unloads.
+- To open a dialog of another plugin from a button, call `dialogs.close(player)` first; otherwise the form would close it.
+
+See `FormExample.java` for a hub with several forms.
 
 ---
 
@@ -1703,7 +1780,7 @@ import com.zaxxer.hikari.HikariDataSource;
 
 ## DialogHelper
 
-Modern Paper Dialog API for creating minimal native Minecraft dialogs.
+The full Paper Dialog API with builders. [Form](#form) is shorter for most dialogs.
 
 ### Auto-Injection
 ```java
