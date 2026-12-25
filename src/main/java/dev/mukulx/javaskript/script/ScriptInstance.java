@@ -4,6 +4,7 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.*;
 import dev.mukulx.javaskript.api.chat.ChatHelper;
 import dev.mukulx.javaskript.api.command.CommandHelper;
+import dev.mukulx.javaskript.api.dialog.FormViews;
 import dev.mukulx.javaskript.api.event.EventHelper;
 import dev.mukulx.javaskript.api.gui.GUIManager;
 import dev.mukulx.javaskript.api.item.ItemHelper;
@@ -143,6 +144,7 @@ public class ScriptInstance {
       this.chat = new ChatHelper(plugin, scriptKey);
       context.own("chat prompts", chat::cleanup);
       context.own("menus", () -> GUIManager.closeMenusOf(classLoader));
+      context.own("forms", () -> FormViews.closeFormsOf(classLoader));
       this.economy = plugin.getEconomyHelper();
       if (economy != null) {
         var economyHelper = economy;

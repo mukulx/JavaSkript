@@ -4,6 +4,7 @@ import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
+import java.util.List;
 import net.kyori.adventure.text.Component;
 
 /** Fluent builder for Notice dialogs (single button). */
@@ -79,7 +80,15 @@ public final class NoticeDialogBuilder extends BaseDialogBuilder<NoticeDialogBui
 
   @Override
   public Dialog build() {
-    DialogType type = (button == null) ? DialogType.notice() : DialogType.notice(button);
+    DialogType type;
+    if (button == null) {
+      type = DialogType.notice();
+    } else if (inputs.isEmpty()) {
+      type = DialogType.notice(button);
+    } else {
+      // Esc presses the button of a notice, which would submit what the player wanted to discard
+      type = DialogType.multiAction(List.of(button), null, 1);
+    }
     return Dialog.create(b -> b.empty().base(buildBase()).type(type));
   }
 }

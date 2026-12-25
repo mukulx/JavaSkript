@@ -3,6 +3,7 @@ package dev.mukulx.javaskript;
 import dev.mukulx.javaskript.api.JavaSkriptAPI;
 import dev.mukulx.javaskript.api.data.PlayerData;
 import dev.mukulx.javaskript.api.data.PlayerDataStore;
+import dev.mukulx.javaskript.api.dialog.FormViews;
 import dev.mukulx.javaskript.api.gui.GUIManager;
 import dev.mukulx.javaskript.api.sidebar.SidebarManager;
 import dev.mukulx.javaskript.command.DynamicCommandRegistry;
@@ -87,6 +88,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       // Register listener for dynamic GUI inventory packet clicks
       try {
         getServer().getPluginManager().registerEvents(new GUIManager(), this);
+        getServer().getPluginManager().registerEvents(new FormViews(), this);
       } catch (Throwable t) {
         getLogger().warning("Failed to register GUI manager events: " + t.getMessage());
       }
@@ -226,6 +228,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
     // Without this players keep ghost menus they can take items from after reload.
     try {
       dev.mukulx.javaskript.api.gui.GUIManager.closeAll();
+      FormViews.closeAll();
     } catch (Throwable t) {
       debug("Error closing GUIs: " + t.getMessage());
     }

@@ -34,6 +34,11 @@ public class DialogHelper {
   // Fluent Builders
   // ==========================================
 
+  /** A window with text, pictures, inputs and buttons in a few lines. */
+  public Form form(String title) {
+    return Form.of(title);
+  }
+
   public NoticeDialogBuilder notice() {
     return new NoticeDialogBuilder();
   }
@@ -125,13 +130,18 @@ public class DialogHelper {
   /** Show a built dialog to an audience or player. */
   public void show(Audience audience, Dialog dialog) {
     if (audience != null && dialog != null) {
+      if (audience instanceof Player player) {
+        FormViews.replaced(player);
+      }
       audience.showDialog(dialog);
     }
   }
 
   /** Close any active dialog on an audience or player. */
   public void close(Audience audience) {
-    if (audience != null) {
+    if (audience instanceof Player player) {
+      FormViews.close(player);
+    } else if (audience != null) {
       audience.closeDialog();
     }
   }
@@ -156,19 +166,20 @@ public class DialogHelper {
     confirmation(title, message).onYes("Yes", onYes).onNo("No", onNo).send(player);
   }
 
-  /** Quick text prompt input dialog. */
+  /** Quick text prompt input dialog. Nothing runs if the player cancels it. */
   public void input(
       Player player, String title, String prompt, BiConsumer<String, Player> onInput) {
-    notice(title, prompt)
-        .textInput("input_val", prompt, "", 64)
+    Form.of(title)
+        .textField("input", prompt, "", 64)
         .button(
             "Submit",
-            (view, p) -> {
-              String val = DialogResponses.text(view, "input_val");
+            (who, answers) -> {
               if (onInput != null) {
-                onInput.accept(val, p);
+                onInput.accept(answers.text("input"), who);
               }
             })
-        .send(player);
+        .closeText("Cancel")
+        .ownedBy(onInput)
+        .open(player);
   }
 }

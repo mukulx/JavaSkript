@@ -4,7 +4,7 @@ import dev.mukulx.javaskript.api.chat.ChatHelper;
 import dev.mukulx.javaskript.api.command.CommandBuilder;
 import dev.mukulx.javaskript.api.command.CommandHelper;
 import dev.mukulx.javaskript.api.data.PlayerData;
-import dev.mukulx.javaskript.api.dialog.DialogResponses;
+import dev.mukulx.javaskript.api.dialog.Form;
 import dev.mukulx.javaskript.api.economy.EconomyHelper;
 import dev.mukulx.javaskript.api.event.EventHelper;
 import dev.mukulx.javaskript.api.event.EventSubscription;
@@ -121,16 +121,12 @@ public abstract class Script {
 
   /** Ask for text in a window. The action does not run if the player closes it. */
   protected void ask(Player player, String question, Consumer<String> answer) {
-    dialogs
-        .notice(question)
-        .textInput("answer", " ", "", 256)
-        .button(
-            "OK",
-            (view, who) -> {
-              String text = DialogResponses.text(view, "answer");
-              answer.accept(text != null ? text : "");
-            })
-        .send(player);
+    form(question)
+        .textField("answer", "")
+        .button("OK", (who, answers) -> answer.accept(answers.text("answer")))
+        .closeText("Cancel")
+        .ownedBy(answer)
+        .open(player);
   }
 
   /** Ask yes or no in a window. The action runs on yes. */
@@ -139,7 +135,7 @@ public abstract class Script {
   }
 
   // ==========================================
-  // Menus, sidebars and data
+  // Menus, windows, sidebars and data
   // ==========================================
 
   /** A menu that is as large as its items need. */
@@ -154,6 +150,11 @@ public abstract class Script {
   /** An item; lines of the text after the first are its lore. */
   protected ItemBuilder item(Material material, String text) {
     return Menu.icon(material, text);
+  }
+
+  /** A window with text, pictures, inputs and buttons. */
+  protected Form form(String title) {
+    return Form.of(title);
   }
 
   /** A sidebar for everyone, updated once a second. */

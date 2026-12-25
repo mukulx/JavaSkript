@@ -1348,6 +1348,7 @@ public class ScriptManager {
     String[] examples = {
       "Example.java",
       "ShopExample.java",
+      "FormExample.java",
       "ActionBarExample.java",
       "AnnounceCommand.java",
       "BossBarExample.java",
