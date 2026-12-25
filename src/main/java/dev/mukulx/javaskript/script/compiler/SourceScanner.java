@@ -21,35 +21,49 @@ final class SourceScanner {
 
   /** The source with comments, literals and everything inside braces or parentheses blanked. */
   static String topLevelCode(String source) {
-    StringBuilder out = new StringBuilder(source.length());
+    String code = code(source);
+    StringBuilder out = new StringBuilder(code.length());
     int depth = 0;
+    for (int i = 0; i < code.length(); i++) {
+      char c = code.charAt(i);
+      if (c == '}' || c == ')') {
+        depth = Math.max(0, depth - 1);
+      } else if (depth == 0) {
+        out.append(c == '{' || c == '(' ? ' ' : c);
+      }
+      if (c == '{' || c == '(') {
+        depth++;
+      }
+    }
+    return out.toString();
+  }
+
+  /** The source with comments and literals replaced by as many spaces; line breaks stay. */
+  static String code(String source) {
+    StringBuilder out = new StringBuilder(source);
     int length = source.length();
     int i = 0;
     while (i < length) {
       char c = source.charAt(i);
+      int start = i;
       if (source.startsWith("//", i)) {
         int end = source.indexOf('\n', i);
         i = end < 0 ? length : end;
       } else if (source.startsWith("/*", i)) {
         int end = source.indexOf("*/", i + 2);
         i = end < 0 ? length : end + 2;
-        out.append(' ');
       } else if (source.startsWith("\"\"\"", i)) {
         i = skipLiteral(source, i + 3, "\"\"\"", true);
-        out.append(' ');
       } else if (c == '"' || c == '\'') {
         i = skipLiteral(source, i + 1, String.valueOf(c), false);
-        out.append(' ');
       } else {
-        if (c == '}' || c == ')') {
-          depth = Math.max(0, depth - 1);
-        } else if (depth == 0) {
-          out.append(c == '{' || c == '(' ? ' ' : c);
-        }
-        if (c == '{' || c == '(') {
-          depth++;
-        }
         i++;
+        continue;
+      }
+      for (int at = start; at < Math.min(i, length); at++) {
+        if (source.charAt(at) != '\n') {
+          out.setCharAt(at, ' ');
+        }
       }
     }
     return out.toString();

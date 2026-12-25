@@ -53,6 +53,32 @@ public final class CompileDiagnostics {
     return errors;
   }
 
+  /** The errors as the author wrote the lines, without the imports that were added to one. */
+  static List<CompileError> withoutImports(List<CompileError> errors, String imports) {
+    // The compiler trims the lines it shows
+    String added = imports.strip();
+    if (added.isEmpty()) {
+      return errors;
+    }
+    return errors.stream()
+        .map(
+            error -> {
+              int at = error.sourceLine().indexOf(added);
+              if (at < 0) {
+                return error;
+              }
+              int end = Math.min(at + imports.length(), error.sourceLine().length());
+              String marker = error.marker();
+              return new CompileError(
+                  error.line(),
+                  error.message(),
+                  error.sourceLine().substring(0, at) + error.sourceLine().substring(end),
+                  marker.substring(0, Math.min(at, marker.length()))
+                      + marker.substring(Math.min(end, marker.length())));
+            })
+        .toList();
+  }
+
   /** A multi-line report with every error's location, message and source line for the console. */
   public static String format(String scriptName, List<CompileError> errors) {
     StringBuilder text = new StringBuilder();
