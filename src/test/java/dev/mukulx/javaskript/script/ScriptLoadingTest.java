@@ -46,14 +46,20 @@ class ScriptLoadingTest {
 
   @BeforeEach
   void setUp() {
+    manager = newManager();
+  }
+
+  /** A manager as it would be after a restart on the same data folder. */
+  private ScriptManager newManager() {
     JavaSkriptPlugin plugin = mock(JavaSkriptPlugin.class, RETURNS_DEEP_STUBS);
     when(plugin.getDataFolder()).thenReturn(temp.toFile());
     when(plugin.getLogger()).thenReturn(Logger.getLogger("JavaSkriptTest"));
     when(plugin.getServer().getPluginManager().getPlugins()).thenReturn(new Plugin[0]);
     when(plugin.getName()).thenReturn("JavaSkript");
     when(plugin.isEnabled()).thenReturn(true);
-    manager = new ScriptManager(plugin, serverTasks::add);
-    when(plugin.getScriptManager()).thenReturn(manager);
+    ScriptManager created = new ScriptManager(plugin, serverTasks::add);
+    when(plugin.getScriptManager()).thenReturn(created);
+    return created;
   }
 
   private File write(String name, String source) throws Exception {
@@ -303,5 +309,64 @@ class ScriptLoadingTest {
 
     assertEquals(Status.SKIPPED, result.get().status());
     assertTrue(serverTasks.isEmpty());
+  }
+
+  @Test
+  void aScriptThatFailsWithAnErrorDoesNotStopTheOthers() throws Exception {
+    write("A.java", "public class A { static int x = 1 / 0; }");
+    write(
+        "B.java",
+        "public class B { public void onEnable() { throw new NoClassDefFoundError(); } }");
+    write("C.java", "public class C { public C() { throw new StackOverflowError(); } }");
+    write("D.java", "public class D {}");
+
+    manager.loadAllScripts();
+
+    assertEquals(java.util.Set.of("D.java"), manager.getLoadedScripts().keySet());
+  }
+
+  @Test
+  void aReloadThatDiesInAStaticInitializerRestoresThePreviousVersion() throws Exception {
+    File script = write("Flaky.java", "public class Flaky {}");
+    assertTrue(manager.loadScript(script));
+
+    write("Flaky.java", "public class Flaky { static int x = 1 / 0; }");
+
+    assertFalse(manager.loadScript(script));
+    assertNotNull(manager.getScript("Flaky"));
+  }
+
+  @Test
+  void disablingByShortNameUnloadsTheScriptInAFolder() throws Exception {
+    File script = write("sub/Hello.java", COUNTER_SCRIPT);
+    assertTrue(manager.loadScript(script));
+
+    assertTrue(manager.disableScript("Hello"));
+
+    assertTrue(manager.getLoadedScripts().isEmpty());
+  }
+
+  @Test
+  void aNestedPublicClassBeforeTheMainClassCompiles() throws Exception {
+    File script =
+        write("Main.java", "class Helper { public static class Inner {} }\npublic class Main {}\n");
+
+    assertTrue(manager.loadScript(script));
+  }
+
+  @Test
+  void bytecodeIsReusedAfterARestartUntilTheSourceChanges() throws Exception {
+    File script = write("Hello.java", COUNTER_SCRIPT);
+    assertTrue(manager.loadScript(script));
+    File entry = new File(temp.toFile(), "cache/scripts/Hello.bin");
+    assertTrue(entry.setLastModified(1_000_000L));
+
+    manager = newManager();
+    assertTrue(manager.loadScript(script));
+    assertEquals(1_000_000L, entry.lastModified(), "unchanged source must not be compiled again");
+
+    Files.writeString(script.toPath(), COUNTER_SCRIPT.replace("enabled++", "enabled += 5"));
+    assertTrue(manager.loadScript(script));
+    assertEquals(5, field(manager.getScript("Hello"), "enabled"));
   }
 }

@@ -129,4 +129,58 @@ class ScriptManagerTest {
     assertFalse(Files.exists(dataFolder.resolve("disabled-scripts.json")));
     assertTrue(migrated.isScriptDisabled("Foo"));
   }
+
+  @Test
+  void enablingAndDisablingNeverOverwriteAnotherFile() throws Exception {
+    File active = script("Foo.java");
+    File old = new File(scripts, "-Foo.java");
+    Files.writeString(old.toPath(), "old version");
+
+    assertFalse(manager.disableScript("Foo"));
+    manager.disableAllScripts();
+    manager.enableAllScripts();
+
+    assertTrue(active.exists());
+    assertEquals("old version", Files.readString(old.toPath()));
+  }
+
+  @Test
+  void disablingAFolderFailsWhenADisabledOneExists() throws Exception {
+    File active = script("dir/A.java");
+    script("-dir/B.java");
+
+    assertFalse(manager.disableDirectory(active.getParentFile()));
+    assertTrue(active.exists());
+  }
+
+  @Test
+  void enableAllRemovesDashesFromNestedFoldersAndFiles() throws Exception {
+    script("-outer/--inner/-A.java");
+
+    manager.enableAllScripts();
+
+    assertTrue(new File(scripts, "outer/inner/A.java").exists());
+  }
+
+  @Test
+  void linkedFoldersAreScannedAndLinkLoopsAreIgnored() throws Exception {
+    Path shared = Files.createDirectories(temp.resolve("shared"));
+    Files.writeString(shared.resolve("Linked.java"), SCRIPT.formatted("Linked"));
+    Files.createSymbolicLink(shared.resolve("loop"), shared);
+    Files.createSymbolicLink(scripts.toPath().resolve("link"), shared);
+    script("Plain.java");
+
+    assertTrue(
+        manager
+            .getAllScriptKeys()
+            .containsAll(java.util.List.of("link/Linked.java", "Plain.java")));
+  }
+
+  @Test
+  void shortNamesResolveToTheScriptInItsFolder() throws Exception {
+    script("economy/Shop.java");
+
+    assertEquals("economy/Shop.java", manager.resolveScriptKey("Shop"));
+    assertEquals("Nope.java", manager.resolveScriptKey("Nope"));
+  }
 }

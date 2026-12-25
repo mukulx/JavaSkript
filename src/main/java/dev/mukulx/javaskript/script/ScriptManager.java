@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.script;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.compiler.CompilationCache;
 import dev.mukulx.javaskript.script.compiler.CompileResult;
 import dev.mukulx.javaskript.script.compiler.ScriptCompiler;
 import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
@@ -18,7 +19,6 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 public class ScriptManager {
 
@@ -44,7 +44,9 @@ public class ScriptManager {
   private final File disabledFile;
   // Dependencies resolved off-thread, handed to the follow-up load of the same script
   private final Map<String, ResolvedDependencies> pendingDependencies;
-  private final Map<String, CachedScript> compilationCache;
+  private final CompilationCache compilationCache;
+  // Bytecode compiled ahead of a batch load, by fingerprint; dropped when the batch is done
+  private final Map<String, Map<String, byte[]>> precompiled = new ConcurrentHashMap<>();
   // Bumped on every load and unload so an async load can tell its result is outdated
   private final Map<String, AtomicInteger> loadGenerations = new ConcurrentHashMap<>();
   // What each running script was started from, to bring it back if a reload fails to enable
@@ -53,19 +55,6 @@ public class ScriptManager {
   private final Consumer<Runnable> serverThread;
 
   private record ResolvedDependencies(List<String> coordinates, List<File> files) {}
-
-  // Cached bytecode and hash state to verify source modifications
-  private static class CachedScript {
-    final long lastModified;
-    final String contentHash;
-    final Map<String, byte[]> compiledClasses;
-
-    CachedScript(long lastModified, String contentHash, Map<String, byte[]> compiledClasses) {
-      this.lastModified = lastModified;
-      this.contentHash = contentHash;
-      this.compiledClasses = compiledClasses;
-    }
-  }
 
   public ScriptManager(JavaSkriptPlugin plugin) {
     this(plugin, task -> dev.mukulx.javaskript.util.ServerUtil.runSync(plugin, task));
@@ -91,7 +80,7 @@ public class ScriptManager {
     this.compiler = new ScriptCompiler(plugin);
     this.disabledFile = new File(plugin.getDataFolder(), "disabled-scripts.json");
     this.pendingDependencies = new ConcurrentHashMap<>();
-    this.compilationCache = new ConcurrentHashMap<>();
+    this.compilationCache = new CompilationCache(plugin);
 
     if (!scriptsFolder.exists()) {
       scriptsFolder.mkdirs();
@@ -212,29 +201,36 @@ public class ScriptManager {
     String simpleName = (lastSlash >= 0) ? scriptKey.substring(lastSlash + 1) : scriptKey;
     final String targetKey = scriptKey;
     final String targetName = simpleName;
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      Optional<Path> found =
-          paths
-              .filter(Files::isRegularFile)
-              .filter(
-                  path -> {
-                    String fn = path.getFileName().toString();
-                    String rel = getRelativePath(path.toFile());
-                    String key = getScriptKey(path.toFile());
-                    return fn.equalsIgnoreCase(targetName)
-                        || fn.equalsIgnoreCase("-" + targetName)
-                        || rel.equalsIgnoreCase(targetKey)
-                        || key.equalsIgnoreCase(targetKey);
-                  })
-              .findFirst();
-
-      if (found.isPresent()) {
-        return found.get().toFile();
+    for (File file : ScriptFiles.scripts(scriptsFolder)) {
+      String fileName = file.getName();
+      if (fileName.equalsIgnoreCase(targetName)
+          || fileName.equalsIgnoreCase("-" + targetName)
+          || getRelativePath(file).equalsIgnoreCase(targetKey)
+          || getScriptKey(file).equalsIgnoreCase(targetKey)) {
+        return file;
       }
-    } catch (IOException ignored) {
     }
 
     return normal;
+  }
+
+  /** Every script file below a folder, enabled or not. */
+  public List<File> findScripts(File directory) {
+    return ScriptFiles.scripts(directory);
+  }
+
+  /**
+   * The key of the script a user means by a possibly shortened name, so "Shop" finds
+   * "economy/Shop.java". Loaded scripts match by exact key first; an unknown name is returned
+   * normalized.
+   */
+  public String resolveScriptKey(String name) {
+    String key = normalizeKey(name);
+    if (loadedScripts.containsKey(key)) {
+      return key;
+    }
+    File file = resolveScriptFile(key);
+    return file.exists() ? getScriptKey(file) : key;
   }
 
   /** Check if a path refers to a directory inside the scripts folder. */
@@ -269,25 +265,17 @@ public class ScriptManager {
   /** Load all scripts in a directory recursively. */
   public int loadDirectory(File dir) {
     if (dir == null || !dir.isDirectory()) return 0;
+    List<File> files = orderForLoading(ScriptFiles.scripts(dir));
+    precompile(files);
     int count = 0;
-    try (Stream<Path> paths = Files.walk(dir.toPath())) {
-      List<File> files =
-          paths
-              .filter(Files::isRegularFile)
-              .filter(p -> p.toString().endsWith(".java"))
-              .map(Path::toFile)
-              .collect(java.util.stream.Collectors.toList());
-
-      for (File file : orderForLoading(files)) {
-        if (!isDashDisabled(file) && !disabledScripts.contains(getScriptKey(file))) {
-          if (loadScript(file)) {
-            count++;
-          }
-        }
+    for (File file : files) {
+      if (!isDashDisabled(file)
+          && !disabledScripts.contains(getScriptKey(file))
+          && loadScript(file)) {
+        count++;
       }
-    } catch (IOException e) {
-      plugin.getLogger().log(Level.SEVERE, "Error loading directory: " + dir.getName(), e);
     }
+    precompiled.clear();
     return count;
   }
 
@@ -331,9 +319,13 @@ public class ScriptManager {
     String name = dir.getName();
     if (name.startsWith("-")) return false; // Already disabled
 
-    unloadDirectory(getRelativePath(dir));
-    File newDir = new File(dir.getParentFile(), "-" + name);
-    return dir.renameTo(newDir);
+    // Renamed first: if that fails, the scripts keep running instead of being half disabled
+    String dirKey = getRelativePath(dir);
+    if (!rename(dir, new File(dir.getParentFile(), "-" + name))) {
+      return false;
+    }
+    unloadDirectory(dirKey);
+    return true;
   }
 
   /** Enable an entire directory by un-dashing it (if dashed) and enabling all scripts inside. */
@@ -343,38 +335,14 @@ public class ScriptManager {
     String name = dir.getName();
     if (name.startsWith("-")) {
       File newDir = new File(dir.getParentFile(), name.substring(1));
-      if (dir.renameTo(newDir)) {
-        targetDir = newDir;
+      if (!rename(dir, newDir)) {
+        return -1;
       }
+      targetDir = newDir;
     }
 
     final File finalTargetDir = targetDir;
-    final Path targetPath = targetDir.toPath();
-
-    // Un-dash all dashed files and subdirectories inside targetDir depth-first
-    try (Stream<Path> paths = Files.walk(targetPath)) {
-      List<Path> allPaths =
-          paths
-              .filter(p -> !p.equals(targetPath))
-              .sorted(Comparator.comparingInt(Path::getNameCount).reversed())
-              .collect(java.util.stream.Collectors.toList());
-
-      for (Path p : allPaths) {
-        String baseName = p.getFileName().toString();
-        if (baseName.startsWith("-")) {
-          File f = p.toFile();
-          File parent = f.getParentFile();
-          if (parent != null) {
-            File unDashed = new File(parent, baseName.substring(1));
-            f.renameTo(unDashed);
-          }
-        }
-      }
-    } catch (IOException e) {
-      plugin
-          .getLogger()
-          .log(Level.SEVERE, "Error un-dashing directory contents: " + finalTargetDir.getName(), e);
-    }
+    enableFilesIn(finalTargetDir);
 
     // Remove any script keys in targetDir from disabledScripts
     String dirKey = getScriptKey(finalTargetDir);
@@ -387,6 +355,45 @@ public class ScriptManager {
     return loadDirectory(finalTargetDir);
   }
 
+  /** Remove the leading dash of every script and folder below the given folder. */
+  private void enableFilesIn(File directory) {
+    // Scripts first, then folders from the deepest up, so no path changes before it is used
+    List<File> entries = new ArrayList<>(ScriptFiles.scripts(directory));
+    List<File> folders = ScriptFiles.directories(directory);
+    folders.sort(
+        Comparator.comparingInt((File folder) -> folder.toPath().getNameCount()).reversed());
+    entries.addAll(folders);
+    for (File entry : entries) {
+      String name = entry.getName();
+      String enabledName = name.replaceFirst("^-+", "");
+      if (!enabledName.equals(name) && !enabledName.isEmpty()) {
+        rename(entry, new File(entry.getParentFile(), enabledName));
+      }
+    }
+  }
+
+  /** Rename without ever replacing another file; a failure is logged and reported as false. */
+  private boolean rename(File from, File to) {
+    try {
+      ScriptFiles.rename(from, to);
+      return true;
+    } catch (java.nio.file.FileAlreadyExistsException e) {
+      plugin
+          .getLogger()
+          .warning(
+              "Not renaming "
+                  + getRelativePath(from)
+                  + ": "
+                  + getRelativePath(to)
+                  + " already exists. Delete or rename one of them.");
+    } catch (IOException e) {
+      plugin
+          .getLogger()
+          .warning("Renaming " + getRelativePath(from) + " to " + to.getName() + " failed: " + e);
+    }
+    return false;
+  }
+
   /**
    * Enable all scripts across all directories: un-dashes all files and folders, clears
    * disabled-scripts.json, and loads all scripts.
@@ -396,27 +403,7 @@ public class ScriptManager {
       return 0;
     }
 
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      List<Path> allPaths =
-          paths
-              .filter(p -> !p.equals(scriptsFolder.toPath()))
-              .sorted(Comparator.comparingInt(Path::getNameCount).reversed())
-              .collect(java.util.stream.Collectors.toList());
-
-      for (Path p : allPaths) {
-        String baseName = p.getFileName().toString();
-        if (baseName.startsWith("-")) {
-          File f = p.toFile();
-          File parent = f.getParentFile();
-          if (parent != null) {
-            File unDashed = new File(parent, baseName.substring(1));
-            f.renameTo(unDashed);
-          }
-        }
-      }
-    } catch (IOException e) {
-      plugin.getLogger().log(Level.SEVERE, "Error enabling all scripts on disk", e);
-    }
+    enableFilesIn(scriptsFolder);
 
     disabledScripts.clear();
     saveDisabledScripts();
@@ -435,26 +422,11 @@ public class ScriptManager {
     }
 
     int disabledCount = 0;
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      List<File> files =
-          paths
-              .filter(Files::isRegularFile)
-              .filter(p -> p.toString().endsWith(".java"))
-              .map(Path::toFile)
-              .filter(f -> !f.getName().startsWith("-"))
-              .collect(java.util.stream.Collectors.toList());
-
-      for (File file : files) {
-        File parent = file.getParentFile();
-        File dashed = new File(parent, "-" + file.getName());
-        if (file.renameTo(dashed)) {
-          disabledCount++;
-        } else {
-          plugin.getLogger().warning("Could not disable " + getScriptKey(file) + ": rename failed");
-        }
+    for (File file : ScriptFiles.scripts(scriptsFolder)) {
+      if (!file.getName().startsWith("-")
+          && rename(file, new File(file.getParentFile(), "-" + file.getName()))) {
+        disabledCount++;
       }
-    } catch (IOException e) {
-      plugin.getLogger().log(Level.SEVERE, "Error disabling all scripts on disk", e);
     }
 
     int unloaded = loadedScripts.size();
@@ -472,24 +444,94 @@ public class ScriptManager {
       return;
     }
 
-    // Walk the file system and synchronously pull paths matching the extension criteria
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      List<File> files =
-          paths
-              .filter(Files::isRegularFile)
-              .filter(path -> path.toString().endsWith(".java"))
-              .map(Path::toFile)
-              .collect(java.util.stream.Collectors.toList());
-      for (File file : orderForLoading(files)) {
+    List<File> files = orderForLoading(ScriptFiles.scripts(scriptsFolder));
+    precompile(files);
+    for (File file : files) {
+      loadScript(file);
+    }
+    precompiled.clear();
+    compilationCache.retainOnly(files.stream().map(this::getScriptKey).toList());
+  }
+
+  /**
+   * Compile the scripts of a batch load that are not cached yet, several at a time. This only
+   * prepares bytecode: each script is still loaded one by one in order, and one whose source an
+   * event handler rewrites, or which fails here, is compiled again by its own load.
+   */
+  private void precompile(List<File> files) {
+    record Job(String key, String source, List<File> dependencies, String fingerprint) {}
+    List<Job> jobs = new ArrayList<>();
+    for (File file : files) {
+      String key = getScriptKey(file);
+      if (isDashDisabled(file) || disabledScripts.contains(key)) {
+        continue;
+      }
+      try {
+        String source = Files.readString(file.toPath());
+        if (DISABLED_MARKER_PATTERN.matcher(source).find()) {
+          continue;
+        }
+        List<File> dependencies = cachedDependencies(extractDependencies(source));
+        if (dependencies == null) {
+          continue; // has to be downloaded first
+        }
+        String fingerprint = compiler.fingerprint(key, source, dependencies);
+        if (cachedClasses(key, fingerprint) == null) {
+          jobs.add(new Job(key, source, dependencies, fingerprint));
+        }
+      } catch (Exception e) {
+        plugin.debug("Not compiling " + key + " ahead: " + e.getMessage());
+      }
+    }
+    int threads = Math.min(Math.min(4, Runtime.getRuntime().availableProcessors()), jobs.size());
+    if (threads < 2) {
+      return;
+    }
+
+    ExecutorService pool =
+        Executors.newFixedThreadPool(
+            threads,
+            task -> {
+              Thread thread = new Thread(task, "JavaSkript-BatchCompiler");
+              thread.setDaemon(true);
+              return thread;
+            });
+    try {
+      List<java.util.concurrent.Future<?>> pending = new ArrayList<>();
+      for (Job job : jobs) {
+        pending.add(
+            pool.submit(
+                () -> {
+                  CompileResult result =
+                      compiler.compileQuietly(job.key(), job.source(), job.dependencies());
+                  if (result.success()) {
+                    precompiled.put(job.fingerprint(), result.classes());
+                    compilationCache.put(job.key(), job.fingerprint(), result.classes());
+                  }
+                }));
+      }
+      for (java.util.concurrent.Future<?> future : pending) {
         try {
-          loadScript(file);
-        } catch (Exception e) {
-          plugin.getLogger().log(Level.SEVERE, "Failed to load script: " + file.getName(), e);
+          future.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+          plugin.debug("Compiling ahead failed: " + e.getCause());
         }
       }
-    } catch (IOException e) {
-      plugin.getLogger().log(Level.SEVERE, "Failed to scan scripts folder!", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } finally {
+      pool.shutdownNow();
     }
+  }
+
+  /** Bytecode for this exact fingerprint from the running version, this batch or the disk. */
+  private Map<String, byte[]> cachedClasses(String scriptKey, String fingerprint) {
+    ActiveVersion active = activeVersions.get(scriptKey);
+    if (active != null && active.fingerprint().equals(fingerprint)) {
+      return active.classes();
+    }
+    Map<String, byte[]> ahead = precompiled.get(fingerprint);
+    return ahead != null ? ahead : compilationCache.get(scriptKey, fingerprint);
   }
 
   /**
@@ -526,7 +568,17 @@ public class ScriptManager {
 
   /** The inputs a running script was activated from. */
   private record ActiveVersion(
-      Prepared prepared, Map<String, byte[]> classes, List<File> dependencies) {}
+      Prepared prepared,
+      String fingerprint,
+      Map<String, byte[]> classes,
+      List<File> dependencies) {}
+
+  /** Bytecode ready to activate, or the compile errors. */
+  private record Compiled(CompileResult result, String fingerprint) {
+    static Compiled failure() {
+      return new Compiled(CompileResult.failure(List.of()), "");
+    }
+  }
 
   /**
    * Load or reload a script on the calling (server) thread, blocking while it compiles. Returns
@@ -547,12 +599,12 @@ public class ScriptManager {
         return false;
       }
 
-      CompileResult compiled = compile(prepared, dependencyFiles);
-      if (!compiled.success()) {
+      Compiled compiled = compile(prepared, dependencyFiles);
+      if (!compiled.result().success()) {
         return false;
       }
-      return activate(prepared, compiled.classes(), dependencyFiles);
-    } catch (Exception e) {
+      return activate(prepared, compiled, dependencyFiles);
+    } catch (Exception | LinkageError | StackOverflowError e) {
       plugin.getLogger().log(Level.SEVERE, "Error loading script: " + scriptKey, e);
       return false;
     }
@@ -591,7 +643,7 @@ public class ScriptManager {
     compileExecutor.execute(
         () -> {
           List<File> dependencyFiles = new ArrayList<>();
-          CompileResult compiled;
+          Compiled compiled;
           try {
             if (!prepared.dependencies().isEmpty()) {
               dependencyFiles =
@@ -600,10 +652,10 @@ public class ScriptManager {
             compiled = compile(prepared, dependencyFiles);
           } catch (Throwable t) {
             plugin.getLogger().log(Level.SEVERE, "Error compiling script: " + prepared.key(), t);
-            compiled = CompileResult.failure(List.of());
+            compiled = Compiled.failure();
           }
 
-          CompileResult finalCompiled = compiled;
+          Compiled finalCompiled = compiled;
           List<File> finalDependencies = dependencyFiles;
           try {
             serverThread.accept(
@@ -621,7 +673,7 @@ public class ScriptManager {
   private void finishAsyncLoad(
       Prepared prepared,
       int generation,
-      CompileResult compiled,
+      Compiled compiled,
       List<File> dependencyFiles,
       Consumer<ScriptLoadResult> callback) {
     ScriptLoadResult outcome;
@@ -632,15 +684,15 @@ public class ScriptManager {
       } else if (!isStillLoadable(prepared)) {
         plugin.debug("Script was disabled or removed while compiling: " + prepared.key());
         outcome = ScriptLoadResult.skipped();
-      } else if (!compiled.success()) {
-        outcome = ScriptLoadResult.failed(compiled.errors());
+      } else if (!compiled.result().success()) {
+        outcome = ScriptLoadResult.failed(compiled.result().errors());
       } else {
         try {
           outcome =
-              activate(prepared, compiled.classes(), dependencyFiles)
+              activate(prepared, compiled, dependencyFiles)
                   ? ScriptLoadResult.loaded()
                   : ScriptLoadResult.failed(List.of());
-        } catch (Exception e) {
+        } catch (Exception | LinkageError | StackOverflowError e) {
           plugin.getLogger().log(Level.SEVERE, "Error loading script: " + prepared.key(), e);
           outcome = ScriptLoadResult.failed(List.of());
         }
@@ -705,8 +757,9 @@ public class ScriptManager {
 
     plugin.debug("Loading script: " + scriptKey);
 
-    String scriptContent = Files.readString(scriptFile.toPath());
+    // Time first: a save in between then looks newer than what was read and is picked up again
     long lastModified = scriptFile.lastModified();
+    String scriptContent = Files.readString(scriptFile.toPath());
 
     // Fire pre-compile event allowing external plugins/addons to preprocess or cancel
     dev.mukulx.javaskript.event.ScriptPreCompileEvent preCompileEvent =
@@ -750,6 +803,12 @@ public class ScriptManager {
     ResolvedDependencies handoff = pendingDependencies.remove(prepared.key());
     if (handoff != null && handoff.coordinates().equals(dependencies)) {
       return handoff.files();
+    }
+
+    // Everything is on disk after the first start, so scripts load in order without waiting
+    List<File> cached = cachedDependencies(dependencies);
+    if (cached != null) {
+      return cached;
     }
 
     boolean onGameThread = false;
@@ -801,45 +860,40 @@ public class ScriptManager {
   }
 
   /**
-   * Compile a prepared script, or reuse the cached bytecode when neither the file nor its content
-   * changed. Safe to call off the server thread.
+   * Compile a prepared script, or reuse bytecode when nothing it was compiled from has changed.
+   * Safe to call off the server thread.
    */
-  private CompileResult compile(Prepared prepared, List<File> dependencyFiles) {
-    String contentHash = computeHash(prepared.source());
-    CachedScript cached = compilationCache.get(prepared.key());
-
-    if (cached != null
-        && cached.lastModified == prepared.lastModified()
-        && cached.contentHash.equals(contentHash)) {
+  private Compiled compile(Prepared prepared, List<File> dependencyFiles) {
+    String fingerprint = compiler.fingerprint(prepared.key(), prepared.source(), dependencyFiles);
+    Map<String, byte[]> cached = cachedClasses(prepared.key(), fingerprint);
+    if (cached != null) {
       plugin.debug("Using cached compilation for: " + prepared.key());
-      return new CompileResult(cached.compiledClasses, List.of());
+      return new Compiled(new CompileResult(cached, List.of()), fingerprint);
     }
 
     CompileResult result =
         compiler.compileWithDiagnostics(prepared.key(), prepared.source(), dependencyFiles);
-    if (!result.success()) {
+    if (result.success()) {
+      compilationCache.put(prepared.key(), fingerprint, result.classes());
+      plugin.debug("Compiled and cached: " + prepared.key());
+    } else {
       plugin.getLogger().severe("Failed to compile script: " + prepared.key());
       if (loadedScripts.containsKey(prepared.key())) {
         plugin
             .getLogger()
             .warning("Keeping the previously loaded version of " + prepared.key() + " running");
       }
-      return result;
     }
-
-    compilationCache.put(
-        prepared.key(), new CachedScript(prepared.lastModified(), contentHash, result.classes()));
-    plugin.debug("Compiled and cached: " + prepared.key());
-    return result;
+    return new Compiled(result, fingerprint);
   }
 
   /**
    * Define the compiled classes, replace any running version and start the script. Server thread
    * only.
    */
-  private boolean activate(
-      Prepared prepared, Map<String, byte[]> compiledClasses, List<File> dependencyFiles)
+  private boolean activate(Prepared prepared, Compiled compiled, List<File> dependencyFiles)
       throws Exception {
+    Map<String, byte[]> compiledClasses = compiled.result().classes();
     String scriptKey = prepared.key();
     File scriptFile = prepared.file();
     boolean isReload = loadedScripts.containsKey(scriptKey);
@@ -933,15 +987,21 @@ public class ScriptManager {
         if (previous != null) {
           // The old instance is already gone, so start the version that was running before
           plugin.getLogger().warning("Restoring the previous version of " + scriptKey);
-          if (!activate(previous.prepared(), previous.classes(), previous.dependencies())) {
+          Compiled previousCompiled =
+              new Compiled(
+                  new CompileResult(previous.classes(), List.of()), previous.fingerprint());
+          if (!activate(previous.prepared(), previousCompiled, previous.dependencies())) {
             plugin.getLogger().severe("Could not restore the previous version of " + scriptKey);
+            activeVersions.remove(scriptKey);
           }
         }
         return false;
       }
 
       loadedScripts.put(scriptKey, instance);
-      activeVersions.put(scriptKey, new ActiveVersion(prepared, compiledClasses, dependencyFiles));
+      activeVersions.put(
+          scriptKey,
+          new ActiveVersion(prepared, compiled.fingerprint(), compiledClasses, dependencyFiles));
       plugin.getLogger().info("Loaded: " + scriptKey);
 
       // Fire lifecycle events for external plugins and addons
@@ -958,7 +1018,7 @@ public class ScriptManager {
       }
 
       return true;
-    } catch (Exception e) {
+    } catch (Exception | Error e) {
       classLoader.unloadAll();
       throw e;
     }
@@ -973,10 +1033,9 @@ public class ScriptManager {
   }
 
   /**
-   * @param keepCompilationCache true when the script is being replaced by a fresh load, so the
-   *     bytecode just compiled for it must survive the unload of the old instance
+   * @param replacing true when a fresh load takes over, which may still need the old version back
    */
-  private boolean unloadScript(String scriptKey, boolean keepCompilationCache) {
+  private boolean unloadScript(String scriptKey, boolean replacing) {
     // Normalize: strip .java if missing, normalize slashes
     scriptKey = normalizeKey(scriptKey);
     bumpGeneration(scriptKey);
@@ -998,13 +1057,12 @@ public class ScriptManager {
 
       instance.unload();
       pendingDependencies.remove(scriptKey);
-      if (!keepCompilationCache) {
-        compilationCache.remove(scriptKey);
+      if (!replacing) {
         activeVersions.remove(scriptKey);
       }
       plugin.debug("Unloaded script: " + scriptKey);
       return true;
-    } catch (Exception e) {
+    } catch (Exception | LinkageError | StackOverflowError e) {
       plugin.getLogger().log(Level.SEVERE, "Error unloading script: " + scriptKey, e);
       return false;
     }
@@ -1049,7 +1107,6 @@ public class ScriptManager {
 
     plugin.debug("Unloaded " + unloadedCount + " scripts");
     pendingDependencies.clear();
-    compilationCache.clear();
     loadAllScripts();
   }
 
@@ -1074,14 +1131,14 @@ public class ScriptManager {
       return false;
     }
 
+    // A short name may have matched a script in a subfolder; that is the one to unload
+    scriptKey = getScriptKey(scriptFile);
+
     // The dash prefix is the single source of truth for disabled state. A script inside a dashed
     // folder is already disabled, so there is nothing to rename.
     if (!isDashDisabled(scriptFile)) {
       File dashedFile = new File(scriptFile.getParentFile(), "-" + scriptFile.getName());
-      if (!scriptFile.renameTo(dashedFile)) {
-        plugin
-            .getLogger()
-            .warning("Cannot disable " + scriptKey + ": renaming " + scriptFile + " failed");
+      if (!rename(scriptFile, dashedFile)) {
         return false;
       }
       plugin.debug("Dash-disabled script: " + scriptKey);
@@ -1117,11 +1174,12 @@ public class ScriptManager {
     // Check for dash-prefixed file and rename it back
     File dashFile = resolveScriptFile(scriptKey);
     if (dashFile.exists() && isDashDisabled(dashFile)) {
+      scriptKey = getScriptKey(dashFile);
       String fileName = dashFile.getName();
       if (fileName.startsWith("-")) {
         File parent = dashFile.getParentFile();
         File normalFile = new File(parent, fileName.replaceFirst("^-+", ""));
-        if (dashFile.renameTo(normalFile)) {
+        if (rename(dashFile, normalFile)) {
           wasDisabled = true;
           plugin.debug("Un-dashed script: " + scriptKey);
           // Load the now-enabled script
@@ -1178,18 +1236,10 @@ public class ScriptManager {
     // Collect all disabled scripts: from json + dash-prefixed files on disk
     Set<String> all = new LinkedHashSet<>(disabledScripts);
 
-    // Walk disk for dash-prefixed files and folders
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      paths
-          .filter(Files::isRegularFile)
-          .filter(path -> path.toString().endsWith(".java"))
-          .filter(path -> isDashDisabled(path.toFile()))
-          .forEach(
-              path -> {
-                String key = getScriptKey(path.toFile());
-                all.add(key);
-              });
-    } catch (IOException ignored) {
+    for (File file : ScriptFiles.scripts(scriptsFolder)) {
+      if (isDashDisabled(file)) {
+        all.add(getScriptKey(file));
+      }
     }
 
     return Collections.unmodifiableSet(all);
@@ -1200,51 +1250,21 @@ public class ScriptManager {
    * useful for tab completion.
    */
   public List<String> getAllScriptKeys() {
-    List<String> keys = new ArrayList<>();
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      paths
-          .filter(Files::isRegularFile)
-          .filter(path -> path.toString().endsWith(".java"))
-          .forEach(
-              path -> {
-                String key = getScriptKey(path.toFile());
-                if (!keys.contains(key)) {
-                  keys.add(key);
-                }
-              });
-    } catch (IOException ignored) {
+    Set<String> keys = new LinkedHashSet<>();
+    for (File file : ScriptFiles.scripts(scriptsFolder)) {
+      keys.add(getScriptKey(file));
     }
-    return keys;
+    return new ArrayList<>(keys);
   }
 
   /** Get all subdirectory names under the scripts folder. */
   public List<String> getSubdirectories() {
-    List<String> dirs = new ArrayList<>();
-    try (Stream<Path> paths = Files.walk(scriptsFolder.toPath())) {
-      paths
-          .filter(Files::isDirectory)
-          .filter(path -> !path.equals(scriptsFolder.toPath()))
-          .forEach(
-              path -> {
-                String relative =
-                    scriptsFolder.toPath().relativize(path).toString().replace('\\', '/');
-                if (!dirs.contains(relative)) {
-                  dirs.add(relative);
-                }
-                String[] parts = relative.split("/");
-                for (int i = 0; i < parts.length; i++) {
-                  while (parts[i].startsWith("-")) {
-                    parts[i] = parts[i].substring(1);
-                  }
-                }
-                String clean = String.join("/", parts);
-                if (!dirs.contains(clean)) {
-                  dirs.add(clean);
-                }
-              });
-    } catch (IOException ignored) {
+    Set<String> names = new LinkedHashSet<>();
+    for (File directory : ScriptFiles.directories(scriptsFolder)) {
+      names.add(getRelativePath(directory));
+      names.add(getScriptKey(directory));
     }
-    return dirs;
+    return new ArrayList<>(names);
   }
 
   // ==========================================
@@ -1263,12 +1283,11 @@ public class ScriptManager {
    */
   public boolean isLoadedAndUnchanged(File scriptFile) {
     String scriptKey = getScriptKey(scriptFile);
-    ScriptInstance instance = loadedScripts.get(scriptKey);
-    CachedScript cached = compilationCache.get(scriptKey);
-    return instance != null
-        && cached != null
-        && instance.getScriptFile().toPath().normalize().equals(scriptFile.toPath().normalize())
-        && cached.lastModified == scriptFile.lastModified();
+    ActiveVersion active = activeVersions.get(scriptKey);
+    return loadedScripts.containsKey(scriptKey)
+        && active != null
+        && active.prepared().file().toPath().normalize().equals(scriptFile.toPath().normalize())
+        && active.prepared().lastModified() == scriptFile.lastModified();
   }
 
   public Map<String, ScriptInstance> getLoadedScripts() {
@@ -1413,7 +1432,7 @@ public class ScriptManager {
         disabledScripts.remove(scriptKey);
       } else {
         File dashed = new File(scriptFile.getParentFile(), "-" + scriptFile.getName());
-        if (!dashed.exists() && scriptFile.renameTo(dashed)) {
+        if (rename(scriptFile, dashed)) {
           plugin.getLogger().info("Migrated disabled script to a dash prefix: " + scriptKey);
           disabledScripts.remove(scriptKey);
         } else {
@@ -1555,19 +1574,16 @@ public class ScriptManager {
     return dependencyFiles;
   }
 
-  private String computeHash(String content) {
-    try {
-      var digest = java.security.MessageDigest.getInstance("SHA-256");
-      var hash = digest.digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-      var hexString = new StringBuilder();
-      for (byte b : hash) {
-        String hex = Integer.toHexString(0xff & b);
-        if (hex.length() == 1) hexString.append('0');
-        hexString.append(hex);
+  /** Files for these dependencies if none of them needs a download, otherwise null. */
+  private List<File> cachedDependencies(List<String> dependencies) {
+    Set<File> files = new LinkedHashSet<>();
+    for (String dependency : dependencies) {
+      List<File> resolved = plugin.getDependencyManager().resolveFromCache(dependency);
+      if (resolved == null) {
+        return null;
       }
-      return hexString.toString();
-    } catch (Exception e) {
-      return Integer.toHexString(content.hashCode());
+      files.addAll(resolved);
     }
+    return new ArrayList<>(files);
   }
 }

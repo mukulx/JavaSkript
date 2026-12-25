@@ -108,6 +108,9 @@ final class ScriptResourceCleanup {
               } catch (Exception e) {
                 // Ignore
               }
+              // ExecutorService is AutoCloseable since Java 19, and its close() waits without a
+              // limit for tasks that ignore interruption. That would freeze the server.
+              continue;
             }
 
             // Check for Thread

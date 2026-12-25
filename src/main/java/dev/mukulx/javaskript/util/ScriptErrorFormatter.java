@@ -123,6 +123,11 @@ public final class ScriptErrorFormatter {
     sb.append("\n");
 
     // Script call chain if multiple script frames exist
+    Throwable cause = root.getCause();
+    for (int depth = 0; cause != null && depth < 3; depth++, cause = cause.getCause()) {
+      sb.append("     ↳ Caused by ").append(cause).append("\n");
+    }
+
     if (scriptFrames.size() > 1) {
       sb.append("     ↳ Script Call Chain:\n");
       for (int i = 0; i < Math.min(scriptFrames.size(), 5); i++) {

@@ -116,7 +116,7 @@ public class RestartSubCommand extends SubCommand {
       }
 
       // Unload
-      plugin.getScriptManager().unloadScript(scriptKey);
+      plugin.getScriptManager().unloadScript(plugin.getScriptManager().getScriptKey(scriptFile));
       sender.sendMessage(Component.text("Script unloaded").color(NamedTextColor.GRAY));
 
       // Reload after delay (Folia-safe)

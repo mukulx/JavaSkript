@@ -9,6 +9,7 @@ import dev.mukulx.javaskript.api.item.ItemHelper;
 import dev.mukulx.javaskript.api.player.PlayerHelper;
 import java.io.File;
 import java.lang.reflect.Field;
+import java.util.Locale;
 import java.util.logging.Level;
 
 /** Hands the script its API helpers by field type or name. */
@@ -37,7 +38,7 @@ final class ScriptInjector {
             }
 
             Class<?> type = field.getType();
-            String name = field.getName().toLowerCase();
+            String name = field.getName().toLowerCase(Locale.ROOT);
 
             // Matched by field type only: a field name never decides what a script is given
             if (JavaSkriptPlugin.class.isAssignableFrom(type)) {

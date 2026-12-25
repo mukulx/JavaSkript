@@ -23,9 +23,7 @@ public class InfoSubCommand extends SubCommand {
     }
 
     String scriptKey = joinArgs(args, 1);
-    if (!scriptKey.endsWith(".java")) {
-      scriptKey += ".java";
-    }
+    scriptKey = plugin.getScriptManager().resolveScriptKey(scriptKey);
 
     ScriptInstance instance = plugin.getScriptManager().getScript(scriptKey);
 
