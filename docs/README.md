@@ -69,6 +69,7 @@ src/main/resources/examples/ (on GitHub)
 ├── ConfigExample.java        # Config management
 ├── DatabaseExample.java      # SQLite database
 ├── SchedulerExample.java     # Task scheduling
+├── ShopExample.java          # Short scripts: menu, sidebar, player data
 ├── GUIExample.java           # Interactive GUIs
 ├── PlaceholderExample.java   # Custom placeholders
 ├── PermissionExample.java    # Dynamic permissions

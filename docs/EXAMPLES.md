@@ -587,6 +587,7 @@ For more ready-to-use examples, check the [src/main/resources/examples](../src/m
 - **ConfigExample.java** - Multiple config files
 - **DatabaseExample.java** - SQLite database usage
 - **SchedulerExample.java** - Task scheduling
+- **ShopExample.java** - Shop, sidebar and saved player data in one short script
 - **GUIExample.java** - Interactive GUIs
 - **PlaceholderExample.java** - Custom placeholders
 - **PermissionExample.java** - Dynamic permissions

@@ -5,6 +5,11 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 ## [Unreleased]
 
 ### Features
+- **Shorter scripts:** Common classes no longer need an `import`, and extending `Script` turns commands, events, tasks, messages and questions into one line each.
+- **Menus:** `Menu` finds its own size, adds pages to long lists, updates live items and has a back button.
+- **Player data:** `PlayerData.of(player).add("kills", 1)` is saved automatically and shared by all scripts, with rankings (`top`).
+- **Sidebar:** Text on the right side of the screen for each player (`SidebarHelper`), on Folia too.
+- **Errors in chat:** Players with `javaskript.admin` see script errors with file and line (`scripts.error-alerts`).
 - **NPC behavior:** Mannequins can hold conversations with clickable answers (`talk`), look at nearby players (`lookAtPlayers`), patrol or walk to a point (`walk`, `walkTo`), show text above their name (`hologram`), run commands on click (`command`, `consoleCommand`), limit clicks (`clickCooldown`) and be shown to certain players only (`visibleTo`, `hideFrom`).
 - `Hologram.onSpawn` configures the display entities of a hologram each time they spawn.
 
