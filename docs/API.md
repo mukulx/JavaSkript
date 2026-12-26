@@ -9,6 +9,7 @@ Complete reference for all JavaSkript APIs available to scripts.
 - [Sidebar](#sidebar)
 - [Icons in Text](#icons)
 - [Form (Dialogs)](#form)
+- [Particles](#particles)
 
 1. [ScriptScheduler & Tasks](#scriptscheduler)
 2. [ScriptConfig & Storage](#scriptconfig)
@@ -75,9 +76,10 @@ public class Hello extends Script {
 | `menu(title)`, `item(material, text)` | [Menus](#menu) |
 | `form(title)` | [Dialog](#form) with icons, inputs and buttons |
 | `sidebar(title, player -> lines)` | [Sidebar](#sidebar) for everyone |
+| `particle(player, "heart")` | [Particles](#particles) of every kind, shapes and running effects |
 | `data(player)`, `top(key, amount)` | [Saved player data](#playerdata) |
 
-The helpers `scheduler`, `config`, `commands`, `events`, `cooldowns`, `chat`, `dialogs`, `sidebars`, `holograms`, `mannequins`, `bossBars`, `actionBars` and `economy` are ready to use as well. They work from `onEnable` on, not in constructors or field initializers.
+The helpers `scheduler`, `config`, `commands`, `events`, `cooldowns`, `chat`, `dialogs`, `sidebars`, `holograms`, `particles`, `mannequins`, `bossBars`, `actionBars` and `economy` are ready to use as well. They work from `onEnable` on, not in constructors or field initializers.
 
 See `ShopExample.java` for a shop, a sidebar with a ranking and a player list in one short script.
 
@@ -207,6 +209,123 @@ Values are checked on the server: a slider is within its range, a choice is one 
 - To open a dialog of another plugin from a button, call `dialogs.close(player)` first; otherwise the form would close it.
 
 See `FormExample.java` for a hub with several forms.
+
+---
+
+## Particles
+
+Every particle of Minecraft 1.21.11 and newer, in one line. Needs `extends Script`, or a field of type `ParticleHelper` and its `create(...)`.
+
+```java
+particle(player, "heart", 5);
+particle(location, "dust red size:2 count:20 spread:0.5");
+particle(player, "flame circle:2");
+
+// Repeats until the time is over, the player leaves or the script unloads
+particle(player, "dust rainbow helix:1,2 spin:10 duration:100");
+```
+
+The text is the name and then any options, so it can also come from a config. Everything is available as a method too:
+
+```java
+ParticleEffect aura = particle("dust").color("#00ffff").size(1.5).every(2).circle(player, 1);
+
+aura.color("gold").moveTo(location); // change it while it runs
+aura.pause();
+aura.remove();
+```
+
+`particle(...)` is seen by everyone near. `Players.particle(player, "heart")` is only seen by that player. Outside of scripts use `Particles.spawn(location, "flame")`.
+
+### Options
+
+| Text | Method | What it does |
+|------|--------|--------------|
+| `20` or `count:20` | `count(20)` | How many, at every point |
+| `spread:0.5` or `spread:1,2,1` | `spread(...)` | How far around the place |
+| `speed:0.1` | `speed(...)` | How fast they fly apart. Three numbers for x, y and z need 26.3; older versions use the largest |
+| `direction:0,1,0`, `rise:0.2` | `direction(x, y, z)`, `rise(speed)` | Fly this way, in blocks per tick. `portal`, `enchant` and similar start there and fly to the place |
+| `outward:0.2` | `outward(speed)` | Fly away from the middle of the shape, or to it if negative |
+| `up:2`, `shift:0,2,0` | `up(2)`, `shift(x, y, z)` | Move it away from the place |
+| `viewers:100` | `viewers(100)` | Only players this near; more than 32 works too. In code also `viewers(players)` and `visibleTo(player -> ...)` |
+| `force` | `force(true)` | Seen from far, and by players who turned particles down |
+| `every:2`, `duration:100` | `every(2)`, `duration(100)` | Repeat, in ticks. Without a duration it runs until it is removed |
+| `name:aura` | `name("aura")` | Find or remove it later; a new one with this name replaces it |
+| `orelse:flame` | `orElse("flame")` | Another particle for Minecraft versions without this one |
+| `random:alternative` | `randomization(...)` | `default`, `alternative` or `alternative_with_speed`; needs 26.3 |
+
+### Options of some particles
+
+An option a particle does not have is an error that lists the particles with it.
+
+| Text | Particles |
+|------|-----------|
+| `red`, `#ff8800`, `color:red`, `rainbow` | `dust`, `entity_effect`, `effect`, `instant_effect`, `flash`, `tinted_leaves`, `trail` |
+| a second color, or `fade:blue` | `dust` |
+| `alpha:0.5` or `#80ff0000` | Only `entity_effect` shows it |
+| `size:2` | `dust` (0.01 to 4), `explosion`, `sweep_attack` |
+| `stone` or `block:stone` | `block`, `block_marker`, `block_crumble`, `falling_dust`, `dust_pillar` |
+| `diamond` or `item:diamond` | `item`; `item(itemStack)` for custom items |
+| `power:2` | `effect`, `instant_effect`, `dragon_breath` |
+| `time:40` and `to(location)` or `to(entity)` | `trail`, `vibration` |
+| `angle:45` | `sculk_charge` |
+| `delay:20` | `shriek` |
+| `note:12` | `note`, 0 to 24 like a note block |
+| `water:3`, `burst:2` | `geyser`, `geyser_plume`, `geyser_base`, `geyser_poof`; `burst` only for the last two |
+| `radius:2` | `current_down`, from 26.4 |
+| `chance:0.5` | `bubble_column_up`, from 26.4 |
+
+Without them there is a default, like white dust or stone. `data(...)` takes the data objects of the Paper API.
+
+### Shapes
+
+| Text | Method | |
+|------|--------|-|
+| `circle:2`, `disc:2`, `sphere:2` | `circle(place, 2)`, `sphere(place, 2)` | Radius |
+| `cube:3`, `box:3,2,1` | `cube(place, 3)` | The edges |
+| `helix:1,3`, `spiral:2` | `helix(place, 1, 3)`, `spiral(place, 2)` | Radius and height; a third number is the turns |
+| `polygon:3,2`, `star:5,2`, `heart:2` | `shape(Shape.star(5, 2))` | |
+| `line:0,5,0` | `line(from, to)` | |
+
+`gap:0.1` sets the distance between the particles (0.25). `tilt:90,0,0` turns the shape and `spin:10` turns it a bit more each time. `facing` turns it to where the player looks. `trace:3` draws three points at a time instead of all.
+
+Shapes can be combined, and made from your own points:
+
+```java
+Shape portal = Shape.circle(1.5).and(Shape.star(5, 1.5)).rotate(90, 0, 0).move(0, 1.5, 0);
+particle("dust purple").shape(portal).duration(100).spawn(location);
+
+Shape wave = Shape.of(50, t -> new Vector(t * 5, Math.sin(t * 10), 0));
+```
+
+### Running effects
+
+```java
+particle("flame")
+    .duration(20)
+    .each(fx -> fx.shape(Shape.circle(1 + fx.runs() * 0.3))) // before every drawing
+    .onEnd(() -> send(player, "<gold>Boom!"))
+    .spawn(location);
+
+particles.remove("aura");
+particles.removeAll(player);
+particles.removeAll();
+particles.list();
+```
+
+- An effect at a player or entity follows it, also into other worlds, and ends when it is gone. It waits while a player is dead.
+- `moveTo(location)` and `follow(entity)` change the place of a running effect, `copy()` makes a second one.
+- `onEnd` also runs after `remove()`, but not when the script unloads.
+- Particles a player already sees cannot be taken back; they fade by themselves.
+
+### Versions and limits
+
+A particle that this Minecraft version does not have is skipped with one warning. `Particles.exists("geyser")` checks it and `Particles.names()` lists all. Names from before 1.20.5 like `redstone` still work, and `item_snowball` is a snowball `item` from 26.4 on.
+
+```yaml
+scripts:
+  particle-limit: 20000 # most particles of all scripts in one tick; 0 = no limit
+```
 
 ---
 

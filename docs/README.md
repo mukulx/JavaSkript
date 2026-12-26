@@ -71,6 +71,7 @@ src/main/resources/examples/ (on GitHub)
 ├── SchedulerExample.java     # Task scheduling
 ├── ShopExample.java          # Short scripts: menu, sidebar, player data
 ├── FormExample.java          # Dialogs with icons, inputs and buttons
+├── ParticleExample.java      # Particles, shapes and running effects
 ├── GUIExample.java           # Interactive GUIs
 ├── PlaceholderExample.java   # Custom placeholders
 ├── PermissionExample.java    # Dynamic permissions
@@ -87,7 +88,7 @@ src/main/resources/examples/ (on GitHub)
 - **Full Paper/Folia support** - Works on both platforms with automatic detection
 - **Dynamic commands** - Commands register automatically, no plugin.yml needed
 - **Dynamic permissions** - LuckPerms-style permission registration
-- **Built-in APIs** - Scheduler, Config (with comment preservation & schema migrations), Database (SQLite), Shared Variables, Custom EventBus, HTTP & Discord Webhooks, Economy (Vault, built-in, multi-currency & custom providers), Teams, Resource Packs (custom item models, textures & sounds), Players, Sounds, ChatBuilder, Lambda Events, CommandBuilder, GUI Menus, ItemBuilder, Display Holograms, Cooldowns, RecipeHelper, and PlaceholderAPI
+- **Built-in APIs** - Scheduler, Config (with comment preservation & schema migrations), Database (SQLite), Shared Variables, Custom EventBus, HTTP & Discord Webhooks, Economy (Vault, built-in, multi-currency & custom providers), Teams, Resource Packs (custom item models, textures & sounds), Players, Sounds, ChatBuilder, Lambda Events, CommandBuilder, GUI Menus, ItemBuilder, Display Holograms, Particles, Cooldowns, RecipeHelper, and PlaceholderAPI
 - **Auto-injection** - APIs automatically injected into declared script fields
 - **Real-time Profiler** - Built-in nanosecond profiling and synthetic benchmarks (`/js profile`, `/js benchmark`, `/js timings`)
 - **Compilation caching** - Instant reloads for unchanged scripts via bytecode caching

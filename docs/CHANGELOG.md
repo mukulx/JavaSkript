@@ -4,6 +4,10 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 
 ## [Unreleased]
 
+### Added
+- **Particles:** `particle(player, "dust red size:2 circle:2")` shows every particle of 1.21.11 to 26.4.1 with all its options, as shapes and as effects that run, follow players and can be changed or removed at any time
+- `ScriptScheduler`: tasks at a location or entity that repeat, for Folia
+
 ### Performance
 - `/js reload`, `/js load` and `/js restart` for all scripts are spread over several ticks instead of freezing the server
 - Changed scripts compile about 3x faster when there are many of them

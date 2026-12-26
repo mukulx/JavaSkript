@@ -1609,6 +1609,7 @@ public class ScriptManager {
       "MannequinExample.java",
       "AdvancementExample.java",
       "ResourcePackExample.java",
+      "ParticleExample.java",
     };
 
     File examplesDir = new File(scriptsFolder, "examples");
