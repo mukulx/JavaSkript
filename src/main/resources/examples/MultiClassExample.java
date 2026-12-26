@@ -1,87 +1,42 @@
-import dev.mukulx.javaskript.script.FoliaSupport;
-import java.util.*;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.command.*;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
+// Several classes in one file. The public class is the script, the others help it.
+// Other scripts may use the same names: every script is on its own.
 
-// Main public class - this is what gets registered
 @FoliaSupport
-public class MultiClassExample implements Listener, CommandExecutor {
+public class MultiClassExample extends Script {
 
-  private PlayerManager playerManager = new PlayerManager();
-  private MessageManager messageManager = new MessageManager();
-
-  @EventHandler
-  public void onJoin(PlayerJoinEvent event) {
-    if (event == null || event.getPlayer() == null) return;
-
-    var player = event.getPlayer();
-    playerManager.addPlayer(player);
-    messageManager.sendWelcome(player);
-  }
+  private final Visits visits = new Visits();
 
   @Override
-  public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
-    if (!(sender instanceof Player player)) {
-      sender.sendMessage(Component.text("Only players").color(NamedTextColor.RED));
-      return true;
-    }
-
-    int count = playerManager.getPlayerCount();
-    player.sendMessage(Component.text("Total players tracked: " + count, NamedTextColor.GOLD));
-
-    return true;
+  public void onEnable() {
+    on(PlayerJoinEvent.class, e -> visits.add(e.getPlayer()));
+    on(PlayerQuitEvent.class, e -> visits.remove(e.getPlayer()));
+    command("multiclassexample", player -> visits.lines().forEach(line -> send(player, line)));
   }
 }
 
-// Package-private class - manages players
-class PlayerManager {
-  private Map<UUID, PlayerData> players = new HashMap<>();
+/** Remembers who came when. */
+class Visits {
 
-  void addPlayer(Player player) {
-    players.put(player.getUniqueId(), new PlayerData(player.getName()));
+  private final Map<UUID, Visit> visits = new ConcurrentHashMap<>();
+
+  void add(Player player) {
+    visits.put(player.getUniqueId(), new Visit(player.getName(), Instant.now()));
   }
 
-  int getPlayerCount() {
-    return players.size();
+  void remove(Player player) {
+    visits.remove(player.getUniqueId());
   }
 
-  PlayerData getPlayer(UUID uuid) {
-    return players.get(uuid);
-  }
-}
-
-// Package-private class - manages messages
-class MessageManager {
-  void sendWelcome(Player player) {
-    player.sendMessage(Component.text("Welcome to the server", NamedTextColor.GOLD));
-    player.sendMessage(Component.text("Type /multiclass for info", NamedTextColor.YELLOW));
-  }
-
-  void sendGoodbye(Player player) {
-    player.sendMessage(Component.text("Goodbye", NamedTextColor.RED));
+  List<String> lines() {
+    return visits.values().stream()
+        .map(visit -> "<yellow>" + visit.name() + " <gray>is here for " + visit.minutes() + " min")
+        .toList();
   }
 }
 
-// Package-private data class
-class PlayerData {
-  private String name;
-  private long joinTime;
+record Visit(String name, Instant since) {
 
-  PlayerData(String name) {
-    this.name = name;
-    this.joinTime = System.currentTimeMillis();
-  }
-
-  String getName() {
-    return name;
-  }
-
-  long getJoinTime() {
-    return joinTime;
+  long minutes() {
+    return Duration.between(since, Instant.now()).toMinutes();
   }
 }

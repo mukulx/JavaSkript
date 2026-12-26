@@ -1,91 +1,35 @@
-// Placeholder example - Shows how to register custom placeholders
-// Requires PlaceholderAPI to be installed
-import dev.mukulx.javaskript.JavaSkriptPlugin;
-import dev.mukulx.javaskript.api.PlaceholderHelper;
-import dev.mukulx.javaskript.script.FoliaSupport;
-import org.bukkit.Bukkit;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.server.PluginEnableEvent;
+// Placeholders for other plugins. Needs PlaceholderAPI.
+//
+//   %placeholderexample_server%   %placeholderexample_health%   %placeholderexample_online%
 
 @FoliaSupport
-public class PlaceholderExample implements Listener {
+public class PlaceholderExample extends Script {
 
-  // PlaceholderHelper will be automatically injected!
   private PlaceholderHelper placeholders;
 
-  @EventHandler
-  public void onPluginEnable(PluginEnableEvent event) {
-    if (event == null || event.getPlugin() == null) return;
-
-    // Only register when JavaSkript loads
-    if (!event.getPlugin().getName().equals("JavaSkript")) return;
-
-    // Get PlaceholderHelper if not injected
-    if (placeholders == null) {
-      placeholders =
-          new PlaceholderHelper(JavaSkriptPlugin.getInstance(), "PlaceholderExample.java");
-    }
-
-    // Check if PlaceholderAPI is available
+  @Override
+  public void onEnable() {
     if (!placeholders.isPlaceholderAPIAvailable()) {
-      System.out.println("[PlaceholderExample] PlaceholderAPI not found!");
+      Bukkit.getLogger().info("[PlaceholderExample] Install PlaceholderAPI to use this example");
       return;
     }
-
-    // Register simple placeholder
-    // Usage: %placeholderexample_server%
     placeholders.registerPlaceholder("server", "My Awesome Server");
-
-    // Register dynamic placeholder with player context
-    // Usage: %placeholderexample_health%
+    placeholders.registerPlaceholder(
+        "online", (player, params) -> String.valueOf(Bukkit.getOnlinePlayers().size()));
     placeholders.registerPlaceholder(
         "health",
         (player, params) -> {
-          if (player == null || !player.isOnline()) {
-            return "N/A";
-          }
-          var onlinePlayer = player.getPlayer();
-          if (onlinePlayer == null) {
-            return "N/A";
-          }
-          return String.format("%.1f", onlinePlayer.getHealth());
+          Player online = player == null ? null : player.getPlayer();
+          return online == null ? "offline" : String.format("%.1f", online.getHealth());
         });
 
-    // Register placeholder with parameters
-    // Usage: %placeholderexample_online%
-    placeholders.registerPlaceholder(
-        "online",
-        (player, params) -> {
-          return String.valueOf(Bukkit.getOnlinePlayers().size());
-        });
-
-    // Register placeholder that uses other placeholders
-    // Usage: %placeholderexample_status%
-    placeholders.registerPlaceholder(
+    // Placeholders of other plugins work in your own text
+    command(
         "status",
-        (player, params) -> {
-          if (player == null || !player.isOnline()) {
-            return "Offline";
-          }
-
-          var onlinePlayer = player.getPlayer();
-          if (onlinePlayer == null) {
-            return "Offline";
-          }
-
-          // You can parse other placeholders
-          String parsed =
-              placeholders.parsePlaceholders(
-                  player,
-                  "Health: %placeholderexample_health% | Online: %placeholderexample_online%");
-          return parsed;
-        });
-
-    System.out.println("[PlaceholderExample] Registered placeholders!");
-    System.out.println("  - %placeholderexample_server%");
-    System.out.println("  - %placeholderexample_health%");
-    System.out.println("  - %placeholderexample_online%");
-    System.out.println("  - %placeholderexample_status%");
+        player ->
+            send(
+                player,
+                placeholders.parsePlaceholders(
+                    player, "<gold>Health: <red>%placeholderexample_health%")));
   }
 }

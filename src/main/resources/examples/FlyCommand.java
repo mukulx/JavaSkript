@@ -1,101 +1,32 @@
-import dev.mukulx.javaskript.script.FoliaSupport;
-import java.util.List;
-import java.util.stream.Collectors;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
-import org.bukkit.Bukkit;
-import org.bukkit.command.*;
-import org.bukkit.entity.Player;
+// /fly for yourself, /fly <player> for others. Names are completed with Tab.
 
 @FoliaSupport
-public class FlyCommand implements CommandExecutor, TabCompleter {
+public class FlyCommand extends Script {
 
   @Override
-  public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-    if (args.length > 0) {
-      return handleOtherPlayer(sender, args);
-    }
-
-    if (!(sender instanceof Player player)) {
-      sender.sendMessage(
-          Component.text("Only players can use this command").color(NamedTextColor.RED));
-      return true;
-    }
-
-    toggleFlight(player, player);
-    return true;
+  public void onEnable() {
+    commands
+        .create("fly")
+        .optionalArgument(CommandArgs.player("player"))
+        .executesPlayer(
+            (player, ctx) -> {
+              Player target = ctx.getOrDefault("player", player);
+              if (!target.equals(player) && !player.hasPermission("fly.others")) {
+                send(player, "<red>You may not change flight for others");
+                return;
+              }
+              later(target, 1, () -> toggle(target, player));
+            })
+        .register();
   }
 
-  private boolean handleOtherPlayer(CommandSender sender, String[] args) {
-    if (!sender.hasPermission("fly.others")) {
-      sender.sendMessage(
-          Component.text("You don't have permission to toggle flight for others")
-              .color(NamedTextColor.RED));
-      return true;
+  private void toggle(Player target, Player sender) {
+    boolean fly = !target.getAllowFlight();
+    target.setAllowFlight(fly); // also stops flying when it is turned off
+    String state = fly ? "<green><bold>ENABLED" : "<red><bold>DISABLED";
+    send(target, "<aqua>✈ Flight " + state);
+    if (!target.equals(sender)) {
+      send(sender, "<gray>Flight of " + target.getName() + ": " + state);
     }
-
-    Player target = Bukkit.getPlayer(args[0]);
-
-    if (target == null) {
-      sender.sendMessage(Component.text("Player not found: " + args[0]).color(NamedTextColor.RED));
-      return true;
-    }
-
-    toggleFlight(target, sender);
-
-    if (!sender.equals(target)) {
-      sender.sendMessage(
-          Component.text("Toggled flight for ")
-              .color(NamedTextColor.GREEN)
-              .append(Component.text(target.getName(), NamedTextColor.YELLOW))
-              .append(Component.text(": ", NamedTextColor.GREEN))
-              .append(
-                  Component.text(
-                      target.getAllowFlight() ? "ENABLED" : "DISABLED",
-                      target.getAllowFlight() ? NamedTextColor.GREEN : NamedTextColor.RED,
-                      TextDecoration.BOLD)));
-    }
-
-    return true;
-  }
-
-  private void toggleFlight(Player player, CommandSender executor) {
-    if (player == null) return;
-
-    boolean canFly = !player.getAllowFlight();
-    player.setAllowFlight(canFly);
-
-    if (!canFly) {
-      player.setFlying(false);
-    }
-
-    if (canFly) {
-      player.sendMessage(
-          Component.text("✈ ", NamedTextColor.AQUA)
-              .append(Component.text("Flight ", NamedTextColor.GREEN))
-              .append(Component.text("ENABLED", NamedTextColor.GREEN, TextDecoration.BOLD)));
-      player.sendMessage(Component.text("  Double-jump to start flying", NamedTextColor.GRAY));
-    } else {
-      player.sendMessage(
-          Component.text("✈ ", NamedTextColor.GRAY)
-              .append(Component.text("Flight ", NamedTextColor.RED))
-              .append(Component.text("DISABLED", NamedTextColor.RED, TextDecoration.BOLD)));
-    }
-  }
-
-  @Override
-  public List<String> onTabComplete(
-      CommandSender sender, Command command, String label, String[] args) {
-    if (args.length == 1 && sender.hasPermission("fly.others")) {
-      String input = args[0].toLowerCase();
-
-      return Bukkit.getOnlinePlayers().stream()
-          .map(Player::getName)
-          .filter(name -> name.toLowerCase().startsWith(input))
-          .collect(Collectors.toList());
-    }
-
-    return List.of();
   }
 }

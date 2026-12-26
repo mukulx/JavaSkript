@@ -1,64 +1,41 @@
-import dev.mukulx.javaskript.JavaSkriptPlugin;
-import dev.mukulx.javaskript.api.DatabaseHelper;
-import dev.mukulx.javaskript.script.FoliaSupport;
-import java.util.HashMap;
-import java.util.Map;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
+// Counts joins in a SQLite database without slowing the server down.
+//
+// For a few values per player, data(player) is shorter: see ShopExample.
 
 @FoliaSupport
-public class DatabaseExample implements Listener {
+public class DatabaseExample extends Script {
 
-  private DatabaseHelper database;
+  private DatabaseHelper database; // filled in before onEnable
 
-  public DatabaseExample() {
-    if (database == null) {
-      database = new DatabaseHelper(JavaSkriptPlugin.getInstance(), "DatabaseExample.java");
-    }
-
-    database.createTable(
-        "players",
-        "uuid TEXT PRIMARY KEY",
-        "name TEXT NOT NULL",
-        "join_count INTEGER DEFAULT 0",
-        "last_join INTEGER");
+  @Override
+  public void onEnable() {
+    // Async calls run one after another, so the table exists before the first player is saved
+    database.executeUpdateAsync(
+        """
+        CREATE TABLE IF NOT EXISTS players (
+          uuid TEXT PRIMARY KEY, name TEXT NOT NULL, join_count INTEGER, last_join INTEGER)
+        """,
+        null);
+    on(PlayerJoinEvent.class, e -> count(e.getPlayer()));
   }
 
-  @EventHandler
-  public void onJoin(PlayerJoinEvent event) {
-    if (event == null || event.getPlayer() == null) return;
-
-    var player = event.getPlayer();
+  private void count(Player player) {
     String uuid = player.getUniqueId().toString();
+    database.executeUpdateAsync(
+        """
+        INSERT INTO players (uuid, name, join_count, last_join) VALUES (?, ?, 1, ?)
+        ON CONFLICT(uuid) DO UPDATE SET
+          name = excluded.name, join_count = join_count + 1, last_join = excluded.last_join
+        """,
+        null,
+        uuid,
+        player.getName(),
+        System.currentTimeMillis());
 
-    var result = database.executeQuery("SELECT * FROM players WHERE uuid = ?", uuid);
-
-    if (result.isEmpty()) {
-      Map<String, Object> data = new HashMap<>();
-      data.put("uuid", uuid);
-      data.put("name", player.getName());
-      data.put("join_count", 1);
-      data.put("last_join", System.currentTimeMillis());
-
-      database.insert("players", data);
-      player.sendMessage("Welcome for the first time");
-    } else {
-      Map<String, Object> data = new HashMap<>();
-      data.put("name", player.getName());
-      data.put("join_count", ((Number) result.get(0).get("join_count")).intValue() + 1);
-      data.put("last_join", System.currentTimeMillis());
-
-      database.update("players", data, "uuid = ?", uuid);
-
-      int joinCount = ((Number) result.get(0).get("join_count")).intValue() + 1;
-      player.sendMessage("Welcome back! You've joined " + joinCount + " times");
-    }
-  }
-
-  @EventHandler
-  public void onQuit(PlayerQuitEvent event) {
-    // Database connection is managed automatically
+    // The callback runs on the server again once the answer is there
+    database.executeQueryAsync(
+        "SELECT join_count FROM players WHERE uuid = ?",
+        rows -> send(player, "<green>You joined " + rows.get(0).get("join_count") + " times"),
+        uuid);
   }
 }

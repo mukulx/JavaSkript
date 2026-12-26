@@ -1,476 +1,161 @@
-// ExtraInventory - Advanced example showing database usage with HikariCP
+// A second inventory for every player: /extrainventory
 //
-// This script demonstrates:
-// - Custom database connection pool (HikariCP)
-// - Proper lifecycle management with onDisable()
-// - Async inventory loading
-// - Folia-compatible entity scheduler usage
-// - Resource cleanup on unload
-//
-// Lifecycle:
-// 1. Constructor: Initialize maps
-// 2. Constructor: Initialize database (creates tables)
-// 3. onDisable(): Save open inventories, close database pool
+// Shows how to use libraries: they are downloaded once. The database is used on a thread of its
+// own,
+// one step after the other, so loading never misses the save before it.
 //
 // @dependency com.zaxxer:HikariCP:5.1.0
 // @dependency org.xerial:sqlite-jdbc:3.53.1.0
 
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import dev.mukulx.javaskript.script.FoliaSupport;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.util.Map;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Bukkit;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryCloseEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
+import java.sql.SQLException;
+import java.util.logging.Level;
 import org.bukkit.util.io.BukkitObjectInputStream;
-import org.bukkit.util.io.BukkitObjectOutputStream;
 
 @FoliaSupport
-public class ExtraInventory implements Listener, CommandExecutor {
+public class ExtraInventory extends Script {
 
-  private HikariDataSource dataSource;
+  private final ExecutorService storage = Executors.newSingleThreadExecutor();
+  private final Map<UUID, Inventory> open = new ConcurrentHashMap<>();
+  private final Set<UUID> busy = ConcurrentHashMap.newKeySet(); // loading or open
+  private HikariDataSource database;
 
-  // Track open inventories to prevent duplication
-  private final Map<UUID, Boolean> openInventories = new ConcurrentHashMap<>();
-
-  // Track if player is currently loading inventory (prevent race conditions)
-  private final Map<UUID, Boolean> loadingInventories = new ConcurrentHashMap<>();
-
-  // Cache for loaded inventories (cleared on save)
-  private final Map<UUID, ItemStack[]> inventoryCache = new ConcurrentHashMap<>();
-
-  public ExtraInventory() {
-    // Initialize database
-    initDatabase();
-
-    Bukkit.getLogger()
-        .info("[ExtraInventory] Enabled! Use /extrainv to access your extra storage.");
-  }
-
-  public void onDisable() {
-    // Save all open inventories before shutdown
-    for (UUID uuid : openInventories.keySet()) {
-      Player player = Bukkit.getPlayer(uuid);
-      if (player != null && player.isOnline()) {
-        Inventory inv = player.getOpenInventory().getTopInventory();
-        if (inv.getHolder() == null) { // Custom inventory
-          saveInventoryAsync(uuid, inv.getContents());
-        }
-      }
+  @Override
+  public void onEnable() {
+    File folder =
+        new File(JavaSkriptPlugin.getInstance().getDataFolder(), "script-data/ExtraInventory");
+    folder.mkdirs();
+    database = new HikariDataSource();
+    database.setJdbcUrl("jdbc:sqlite:" + new File(folder, "inventories.db").getAbsolutePath());
+    try (var connection = database.getConnection();
+        var statement = connection.createStatement()) {
+      statement.execute(
+          """
+          CREATE TABLE IF NOT EXISTS extra_inventories (
+            uuid TEXT PRIMARY KEY, inventory BLOB NOT NULL, last_modified INTEGER NOT NULL)
+          """);
+    } catch (SQLException e) {
+      throw new IllegalStateException("The database could not be opened", e);
     }
 
-    // Close database connection pool
-    if (dataSource != null && !dataSource.isClosed()) {
-      dataSource.close();
-      Bukkit.getLogger().info("[ExtraInventory] Database connection pool closed.");
-    }
-
-    Bukkit.getLogger().info("[ExtraInventory] Disabled!");
-  }
-
-  private void initDatabase() {
-    try {
-      // Create data folder in script-data directory
-      File scriptDataFolder =
-          new File(
-              dev.mukulx.javaskript.JavaSkriptPlugin.getInstance().getDataFolder(), "script-data");
-      if (!scriptDataFolder.exists()) {
-        scriptDataFolder.mkdirs();
-      }
-
-      File dataFolder = new File(scriptDataFolder, "ExtraInventory");
-      if (!dataFolder.exists()) {
-        dataFolder.mkdirs();
-      }
-
-      // Configure HikariCP
-      HikariConfig config = new HikariConfig();
-      config.setJdbcUrl("jdbc:sqlite:" + dataFolder.getAbsolutePath() + "/inventories.db");
-      config.setMaximumPoolSize(10);
-      config.setMinimumIdle(2);
-      config.setConnectionTimeout(30000);
-      config.setIdleTimeout(600000);
-      config.setMaxLifetime(1800000);
-      config.setConnectionTestQuery("SELECT 1");
-
-      // SQLite specific settings
-      config.addDataSourceProperty("cachePrepStmts", "true");
-      config.addDataSourceProperty("prepStmtCacheSize", "250");
-      config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
-
-      dataSource = new HikariDataSource(config);
-
-      // Create table
-      try (Connection conn = dataSource.getConnection()) {
-        String createTable =
-            """
-                    CREATE TABLE IF NOT EXISTS extra_inventories (
-                        uuid TEXT PRIMARY KEY,
-                        inventory BLOB NOT NULL,
-                        last_modified INTEGER NOT NULL
-                    )
-                    """;
-        conn.createStatement().execute(createTable);
-
-        // Create index for faster lookups
-        String createIndex =
-            "CREATE INDEX IF NOT EXISTS idx_last_modified ON extra_inventories(last_modified)";
-        conn.createStatement().execute(createIndex);
-      }
-
-      Bukkit.getLogger().info("[ExtraInventory] Database initialized successfully!");
-
-    } catch (Exception e) {
-      Bukkit.getLogger()
-          .severe("[ExtraInventory] Failed to initialize database: " + e.getMessage());
-      e.printStackTrace();
-    }
+    commands
+        .create("extrainventory")
+        .aliases("extrainv")
+        .permission("extrainv.use")
+        .executesPlayer((player, ctx) -> open(player))
+        .register();
+    on(
+        InventoryCloseEvent.class,
+        e -> {
+          if (e.getInventory().equals(open.get(e.getPlayer().getUniqueId()))) {
+            save(e.getPlayer().getUniqueId());
+          }
+        });
+    on(PlayerQuitEvent.class, e -> save(e.getPlayer().getUniqueId()));
   }
 
   @Override
-  public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-    if (!(sender instanceof Player player)) {
-      sender.sendMessage(
-          Component.text("Only players can use this command!").color(NamedTextColor.RED));
-      return true;
+  public void onDisable() {
+    List<HumanEntity> viewers =
+        open.values().stream().flatMap(inventory -> inventory.getViewers().stream()).toList();
+    open.keySet().forEach(this::save);
+
+    // Wait for the saves: closing the database first would lose the items
+    storage.close();
+    if (database != null) {
+      database.close();
     }
 
-    if (!player.hasPermission("extrainv.use")) {
-      player.sendMessage(
-          Component.text("You don't have permission to use this command!")
-              .color(NamedTextColor.RED));
-      return true;
-    }
-
-    // Check if player already has inventory open
-    if (openInventories.containsKey(player.getUniqueId())) {
-      player.sendMessage(
-          Component.text("You already have your extra inventory open!").color(NamedTextColor.RED));
-      return true;
-    }
-
-    // Check if inventory is currently being loaded
-    if (loadingInventories.getOrDefault(player.getUniqueId(), false)) {
-      player.sendMessage(
-          Component.text("Please wait, loading your inventory...").color(NamedTextColor.YELLOW));
-      return true;
-    }
-
-    // Open inventory
-    openExtraInventory(player);
-    return true;
-  }
-
-  private void openExtraInventory(Player player) {
-    UUID uuid = player.getUniqueId();
-
-    // Mark as loading
-    loadingInventories.put(uuid, true);
-
-    player.sendMessage(Component.text("Loading your inventory...").color(NamedTextColor.YELLOW));
-
-    // Load inventory asynchronously using CompletableFuture
-    java.util.concurrent.CompletableFuture.supplyAsync(
-            () -> {
-              try {
-                return loadInventory(uuid);
-              } catch (Exception e) {
-                Bukkit.getLogger()
-                    .severe("[ExtraInventory] Error loading inventory: " + e.getMessage());
-                e.printStackTrace();
-                return null;
-              }
-            })
-        .thenAcceptAsync(
-            contents -> {
-              try {
-                // Double-check player is still online
-                if (!player.isOnline()) {
-                  loadingInventories.remove(uuid);
-                  return;
-                }
-
-                // Create inventory
-                Inventory inv =
-                    Bukkit.createInventory(
-                        null, 54, Component.text("Extra Inventory").color(NamedTextColor.GOLD));
-
-                // Set contents
-                if (contents != null) {
-                  inv.setContents(contents);
-                }
-
-                // Open inventory
-                player.openInventory(inv);
-
-                // Mark as open
-                openInventories.put(uuid, true);
-                loadingInventories.remove(uuid);
-
-                player.sendMessage(
-                    Component.text("Opened your extra inventory!").color(NamedTextColor.GREEN));
-              } catch (Exception e) {
-                Bukkit.getLogger()
-                    .severe("[ExtraInventory] Error opening inventory: " + e.getMessage());
-                e.printStackTrace();
-                loadingInventories.remove(uuid);
-                player.sendMessage(
-                    Component.text("Failed to open inventory!").color(NamedTextColor.RED));
-              }
-            },
-            runnable ->
-                player
-                    .getScheduler()
-                    .execute(
-                        dev.mukulx.javaskript.JavaSkriptPlugin.getInstance(), runnable, null, 1L))
-        .exceptionally(
-            throwable -> {
-              Bukkit.getLogger().severe("[ExtraInventory] Async error: " + throwable.getMessage());
-              throwable.printStackTrace();
-              loadingInventories.remove(uuid);
-              player.sendMessage(
-                  Component.text("Failed to load inventory!").color(NamedTextColor.RED));
-              return null;
-            });
-  }
-
-  private ItemStack[] loadInventory(UUID uuid) {
-    // Check cache first
-    if (inventoryCache.containsKey(uuid)) {
-      return inventoryCache.get(uuid);
-    }
-
-    // Check if datasource is closed (can happen during reload)
-    if (dataSource == null || dataSource.isClosed()) {
-      Bukkit.getLogger().warning("[ExtraInventory] DataSource is closed, cannot load inventory");
-      return null;
-    }
-
-    try (Connection conn = dataSource.getConnection()) {
-      String query = "SELECT inventory FROM extra_inventories WHERE uuid = ?";
-      try (PreparedStatement stmt = conn.prepareStatement(query)) {
-        stmt.setString(1, uuid.toString());
-
-        try (ResultSet rs = stmt.executeQuery()) {
-          if (rs.next()) {
-            byte[] data = rs.getBytes("inventory");
-            ItemStack[] contents = deserializeInventory(data);
-
-            // Cache the loaded inventory
-            inventoryCache.put(uuid, contents);
-
-            return contents;
-          }
-        }
+    // Nobody saves these windows anymore
+    for (HumanEntity viewer : viewers) {
+      if (Bukkit.isOwnedByCurrentRegion(viewer)) {
+        viewer.closeInventory();
+      } else {
+        viewer
+            .getScheduler()
+            .run(JavaSkriptPlugin.getInstance(), task -> viewer.closeInventory(), null);
       }
-    } catch (Exception e) {
-      Bukkit.getLogger()
-          .severe("[ExtraInventory] Failed to load inventory for " + uuid + ": " + e.getMessage());
-      e.printStackTrace();
     }
-
-    return null;
   }
 
-  private void saveInventoryAsync(UUID uuid, ItemStack[] contents) {
-    // Update cache
-    inventoryCache.put(uuid, contents);
-
-    // Check if datasource is closed (can happen during reload)
-    if (dataSource == null || dataSource.isClosed()) {
-      Bukkit.getLogger().warning("[ExtraInventory] DataSource is closed, cannot save inventory");
+  private void open(Player player) {
+    if (!busy.add(player.getUniqueId())) {
       return;
     }
+    CompletableFuture.supplyAsync(() -> load(player.getUniqueId()), storage)
+        .whenComplete((items, error) -> later(player, 1, () -> show(player, items, error)));
+  }
 
-    // Save to database asynchronously using CompletableFuture
-    java.util.concurrent.CompletableFuture.runAsync(
+  private void show(Player player, ItemStack[] items, Throwable error) {
+    if (!player.isOnline()) {
+      return;
+    }
+    if (error != null) {
+      // Do not show an empty window: closing it would overwrite the saved items
+      busy.remove(player.getUniqueId());
+      send(player, "<red>Your inventory could not be loaded. Please tell an admin.");
+      Bukkit.getLogger().log(Level.SEVERE, "[ExtraInventory] " + player.getName(), error);
+      return;
+    }
+    Inventory inventory = Bukkit.createInventory(null, 54, Component.text("Extra Inventory"));
+    inventory.setContents(items);
+    if (player.openInventory(inventory) == null) {
+      busy.remove(player.getUniqueId()); // another plugin did not allow it
+      return;
+    }
+    open.put(player.getUniqueId(), inventory);
+  }
+
+  private void save(UUID player) {
+    busy.remove(player);
+    Inventory inventory = open.remove(player);
+    if (inventory == null) {
+      return;
+    }
+    byte[] items = ItemStack.serializeItemsAsBytes(inventory.getContents());
+    storage.execute(
         () -> {
-          try (Connection conn = dataSource.getConnection()) {
-            String query =
-                """
-                        INSERT INTO extra_inventories (uuid, inventory, last_modified)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT(uuid) DO UPDATE SET
-                            inventory = excluded.inventory,
-                            last_modified = excluded.last_modified
-                        """;
-
-            try (PreparedStatement stmt = conn.prepareStatement(query)) {
-              stmt.setString(1, uuid.toString());
-              stmt.setBytes(2, serializeInventory(contents));
-              stmt.setLong(3, System.currentTimeMillis());
-              stmt.executeUpdate();
-            }
-
-          } catch (Exception e) {
-            Bukkit.getLogger()
-                .severe(
-                    "[ExtraInventory] Failed to save inventory for "
-                        + uuid
-                        + ": "
-                        + e.getMessage());
-            e.printStackTrace();
+          try (var connection = database.getConnection();
+              var statement =
+                  connection.prepareStatement(
+                      "INSERT OR REPLACE INTO extra_inventories VALUES (?, ?, ?)")) {
+            statement.setString(1, player.toString());
+            statement.setBytes(2, items);
+            statement.setLong(3, System.currentTimeMillis());
+            statement.executeUpdate();
+          } catch (SQLException e) {
+            Bukkit.getLogger().log(Level.SEVERE, "[ExtraInventory] Could not save " + player, e);
           }
         });
   }
 
-  private byte[] serializeInventory(ItemStack[] items) throws Exception {
-    ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-    BukkitObjectOutputStream dataOutput = new BukkitObjectOutputStream(outputStream);
-
-    // Write the size of the inventory
-    dataOutput.writeInt(items.length);
-
-    // Write every item
-    for (ItemStack item : items) {
-      dataOutput.writeObject(item);
-    }
-
-    dataOutput.close();
-    return outputStream.toByteArray();
-  }
-
-  private ItemStack[] deserializeInventory(byte[] data) throws Exception {
-    ByteArrayInputStream inputStream = new ByteArrayInputStream(data);
-    BukkitObjectInputStream dataInput = new BukkitObjectInputStream(inputStream);
-
-    // Read the size
-    int size = dataInput.readInt();
-    ItemStack[] items = new ItemStack[size];
-
-    // Read every item
-    for (int i = 0; i < size; i++) {
-      items[i] = (ItemStack) dataInput.readObject();
-    }
-
-    dataInput.close();
-    return items;
-  }
-
-  @EventHandler(priority = EventPriority.MONITOR)
-  public void onInventoryClose(InventoryCloseEvent event) {
-    if (!(event.getPlayer() instanceof Player player)) {
-      return;
-    }
-
-    UUID uuid = player.getUniqueId();
-
-    // Check if this is an extra inventory
-    if (!openInventories.containsKey(uuid)) {
-      return;
-    }
-
-    Inventory inv = event.getInventory();
-
-    // Verify it's a custom inventory (not a player/chest/etc)
-    if (inv.getHolder() != null) {
-      return;
-    }
-
-    // Save inventory
-    saveInventoryAsync(uuid, inv.getContents());
-
-    // Remove from open inventories
-    openInventories.remove(uuid);
-
-    player.sendMessage(Component.text("Extra inventory saved!").color(NamedTextColor.GREEN));
-  }
-
-  @EventHandler(priority = EventPriority.HIGHEST)
-  public void onInventoryClick(InventoryClickEvent event) {
-    if (!(event.getWhoClicked() instanceof Player player)) {
-      return;
-    }
-
-    UUID uuid = player.getUniqueId();
-
-    // Only track clicks in extra inventories
-    if (!openInventories.containsKey(uuid)) {
-      return;
-    }
-
-    // Allow all normal interactions
-    // The inventory will be saved on close
-  }
-
-  @EventHandler(priority = EventPriority.HIGHEST)
-  public void onInventoryDrag(InventoryDragEvent event) {
-    if (!(event.getWhoClicked() instanceof Player player)) {
-      return;
-    }
-
-    UUID uuid = player.getUniqueId();
-
-    // Only track drags in extra inventories
-    if (!openInventories.containsKey(uuid)) {
-      return;
-    }
-
-    // Allow all normal interactions
-    // The inventory will be saved on close
-  }
-
-  @EventHandler(priority = EventPriority.MONITOR)
-  public void onPlayerQuit(PlayerQuitEvent event) {
-    Player player = event.getPlayer();
-    UUID uuid = player.getUniqueId();
-
-    // If player has extra inventory open, save it
-    if (openInventories.containsKey(uuid)) {
-      Inventory inv = player.getOpenInventory().getTopInventory();
-      if (inv.getHolder() == null) {
-        saveInventoryAsync(uuid, inv.getContents());
+  private ItemStack[] load(UUID player) {
+    try (var connection = database.getConnection();
+        var statement =
+            connection.prepareStatement("SELECT inventory FROM extra_inventories WHERE uuid = ?")) {
+      statement.setString(1, player.toString());
+      try (var rows = statement.executeQuery()) {
+        if (!rows.next()) {
+          return new ItemStack[0];
+        }
+        byte[] items = rows.getBytes(1);
+        return items[0] == (byte) 0xAC
+            ? loadOld(items)
+            : ItemStack.deserializeItemsFromBytes(items);
       }
-      openInventories.remove(uuid);
+    } catch (Exception e) {
+      throw new IllegalStateException("Could not load the inventory of " + player, e);
     }
-
-    // Clear loading state
-    loadingInventories.remove(uuid);
-
-    // Clear cache after a delay to ensure save completes (using CompletableFuture)
-    java.util.concurrent.CompletableFuture.delayedExecutor(2, java.util.concurrent.TimeUnit.SECONDS)
-        .execute(
-            () -> {
-              inventoryCache.remove(uuid);
-            });
   }
 
-  @EventHandler(priority = EventPriority.LOW)
-  public void onPlayerJoin(PlayerJoinEvent event) {
-    Player player = event.getPlayer();
-    UUID uuid = player.getUniqueId();
-
-    // Clear any stale states (shouldn't happen, but safety first)
-    openInventories.remove(uuid);
-    loadingInventories.remove(uuid);
-
-    // Pre-load inventory into cache for faster access (using CompletableFuture with delay)
-    java.util.concurrent.CompletableFuture.delayedExecutor(1, java.util.concurrent.TimeUnit.SECONDS)
-        .execute(
-            () -> {
-              loadInventory(uuid);
-            });
+  /** Inventories saved by the first version of this script. */
+  private static ItemStack[] loadOld(byte[] bytes) throws Exception {
+    try (var in = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+      ItemStack[] items = new ItemStack[in.readInt()];
+      for (int i = 0; i < items.length; i++) {
+        items[i] = (ItemStack) in.readObject();
+      }
+      return items;
+    }
   }
 }

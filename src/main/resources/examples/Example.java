@@ -1,104 +1,42 @@
-// Welcome to JavaSkript!
-// This is an example script to help you get started.
+// Welcome to JavaSkript! This script greets ops with links to the documentation.
 //
-// Documentation: https://github.com/mukulx/JavaSkript/tree/main/docs
-// Quick Start: https://github.com/mukulx/JavaSkript/blob/main/docs/QUICKSTART.md
-// Tutorial: https://github.com/mukulx/JavaSkript/blob/main/docs/TUTORIAL.md
-// Examples: https://github.com/mukulx/JavaSkript/tree/main/src/main/resources/examples
+// To create your own script, save a .java file in plugins/JavaSkript/scripts/.
+// It loads by itself, and again every time you save it.
 //
-// To create your own script:
-// 1. Create a new .java file in plugins/JavaSkript/scripts/
-// 2. Write your Java code (see examples in the GitHub repo)
-// 3. Save the file - it will auto-reload!
-//
-// Commands:
-// /js reload - Reload all scripts
-// /js list - List all scripts
-// /js info <script> - Show script information
-//
-// Need help? Check the documentation links above!
-
-import dev.mukulx.javaskript.script.FoliaSupport;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextDecoration;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
+//   /js list                    all scripts
+//   /js reload                  reload all scripts
+//   /js disable Example.java    turn this script off
 
 @FoliaSupport
-public class Example implements Listener {
+public class Example extends Script {
 
-  @EventHandler
-  public void onJoin(PlayerJoinEvent event) {
-    if (event == null || event.getPlayer() == null) return;
+  private static final String DOCS = "https://github.com/mukulx/JavaSkript/blob/main/docs/";
 
-    var player = event.getPlayer();
+  @Override
+  public void onEnable() {
+    on(
+        PlayerJoinEvent.class,
+        e -> {
+          if (e.getPlayer().isOp()) {
+            welcome(e.getPlayer());
+          }
+        });
+  }
 
-    // Only show to ops
-    if (!player.isOp()) return;
+  private void welcome(Player player) {
+    send(player, "<gold><bold>JavaSkript</bold> <yellow>- Write Java in script files");
+    send(
+        player,
+        "<gray>Learn: "
+            + link("Quick Start", "QUICKSTART.md")
+            + link("Tutorial", "TUTORIAL.md")
+            + link("Examples", "EXAMPLES.md")
+            + link("API", "API.md"));
+    send(player, "<gray>Your scripts: <white>plugins/JavaSkript/scripts/");
+    send(player, "<dark_gray><italic>Turn this off with /js disable Example.java");
+  }
 
-    player.sendMessage(Component.empty());
-    player.sendMessage(
-        Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY));
-    player.sendMessage(
-        Component.text("  JavaSkript", NamedTextColor.GOLD, TextDecoration.BOLD)
-            .append(Component.text(" - Write Java in script files", NamedTextColor.YELLOW)));
-    player.sendMessage(Component.empty());
-
-    player.sendMessage(Component.text("  Get Started:", NamedTextColor.AQUA, TextDecoration.BOLD));
-    player.sendMessage(
-        Component.text("  • ", NamedTextColor.DARK_GRAY)
-            .append(
-                Component.text("Quick Start Guide", NamedTextColor.GREEN)
-                    .clickEvent(
-                        ClickEvent.openUrl(
-                            "https://github.com/mukulx/JavaSkript/blob/main/docs/QUICKSTART.md"))
-                    .hoverEvent(Component.text("Click to open"))));
-
-    player.sendMessage(
-        Component.text("  • ", NamedTextColor.DARK_GRAY)
-            .append(
-                Component.text("Tutorial", NamedTextColor.GREEN)
-                    .clickEvent(
-                        ClickEvent.openUrl(
-                            "https://github.com/mukulx/JavaSkript/blob/main/docs/TUTORIAL.md"))
-                    .hoverEvent(Component.text("Click to open"))));
-
-    player.sendMessage(
-        Component.text("  • ", NamedTextColor.DARK_GRAY)
-            .append(
-                Component.text("Examples", NamedTextColor.GREEN)
-                    .clickEvent(
-                        ClickEvent.openUrl(
-                            "https://github.com/mukulx/JavaSkript/tree/main/src/main/resources/examples"))
-                    .hoverEvent(Component.text("Click to open"))));
-
-    player.sendMessage(
-        Component.text("  • ", NamedTextColor.DARK_GRAY)
-            .append(
-                Component.text("API Documentation", NamedTextColor.GREEN)
-                    .clickEvent(
-                        ClickEvent.openUrl(
-                            "https://github.com/mukulx/JavaSkript/blob/main/docs/API.md"))
-                    .hoverEvent(Component.text("Click to open"))));
-
-    player.sendMessage(Component.empty());
-    player.sendMessage(
-        Component.text("  Scripts folder: ", NamedTextColor.GRAY)
-            .append(Component.text("plugins/JavaSkript/scripts/", NamedTextColor.WHITE)));
-    player.sendMessage(
-        Component.text("  Commands: ", NamedTextColor.GRAY)
-            .append(Component.text("/js reload, /js list, /js info", NamedTextColor.WHITE)));
-    player.sendMessage(Component.empty());
-    player.sendMessage(
-        Component.text(
-            "  Delete this script or disable it with: /js disable Example.java",
-            NamedTextColor.DARK_GRAY,
-            TextDecoration.ITALIC));
-    player.sendMessage(
-        Component.text("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", NamedTextColor.DARK_GRAY));
-    player.sendMessage(Component.empty());
+  private String link(String name, String page) {
+    return "<click:open_url:'" + DOCS + page + "'><green>[" + name + "]</green></click> ";
   }
 }

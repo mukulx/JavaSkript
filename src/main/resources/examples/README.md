@@ -11,17 +11,17 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 ### Basic Examples
 
 - **WelcomeScript.java** - Simple welcome message on player join
-- **HealCommand.java** - Basic command that heals the player
-- **FlyCommand.java** - Toggle flight with permission checking
+- **HealCommand.java** - A command in one line
+- **FlyCommand.java** - Flight for yourself or others, with a permission and Tab completion
 
 ### API Examples
 
-- **ConfigExample.java** - Multiple config files (config.yml, messages.yml)
-- **DatabaseExample.java** - SQLite database with player tracking
-- **SchedulerExample.java** - Delayed and repeating tasks
+- **ConfigExample.java** - Config files with comments, defaults and versions
+- **DatabaseExample.java** - SQLite in the background, with player tracking
+- **SchedulerExample.java** - Repeating, delayed and background tasks
 - **ShopExample.java** - Start here: a shop, a sidebar and saved player data in one short script without imports
 - **FormExample.java** - Dialogs with icons, inputs, pages and input checks in one short script
-- **GUIExample.java** - Interactive inventory GUIs (small, large, shop examples)
+- **GUIExample.java** - Menus with pages, a back button and clickable items
 - **DialogExample.java** - Native Minecraft dialogs (alerts, confirmations, multi-action menus, forms)
 - **PDCExample.java** - PersistentDataContainer (PDC / NBT) on items and entities
 - **HologramExample.java** - Modern Display Entity holograms (floating text, 3D items, blocks)
@@ -33,7 +33,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 
 ### Advanced Examples
 
-- **MultiClassExample.java** - Multiple classes in one file (managers, utilities, data classes)
+- **MultiClassExample.java** - Multiple classes in one file
 - **ExtraInventory.java** - Complete inventory storage system with HikariCP + SQLite
 - **TeamExample.java** - Full Team / Clan / Party system with friendly fire, chat, bank, and waypoints
 
@@ -60,7 +60,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 4. Learn `ConfigExample.java` - Config management
 5. Try `DatabaseExample.java` - Data persistence
 6. Explore `SchedulerExample.java` - Task scheduling
-7. Study `GUIExample.java` - Interactive menus with multiple GUI types
+7. Study `GUIExample.java` - Menus with several pages
 
 **Advanced:**
 8. Analyze `MultiClassExample.java` - Multiple classes in one file
@@ -78,21 +78,21 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 | Database (SQLite) | DatabaseExample, ExtraInventory |
 | Database (HikariCP) | ExtraInventory |
 | Scheduler | SchedulerExample |
-| GUI Builder | GUIExample (small, large, shop examples), ExtraInventory |
+| Menus | GUIExample, ShopExample |
 | Paper Dialogs | DialogExample |
 | PersistentData (PDC) | PDCExample |
 | Modern Holograms | HologramExample |
 | PlaceholderAPI | PlaceholderExample |
-| Multiple Classes | MultiClassExample (managers, utilities, data classes) |
+| Multiple Classes | MultiClassExample |
 | Maven Dependencies | ExtraInventory (HikariCP) |
 | Dupe Prevention | ExtraInventory |
-| Folia Support | All examples (marked with @FoliaSupport) |
+| Folia Support | Examples marked with @FoliaSupport |
 | Team / Clan Engine | TeamExample |
 
 ## Notes
 
-- All examples include null safety checks
-- All examples are Folia-compatible (except PaperOnlyExample)
+- All examples extend `Script`: short, and usually without imports
+- Examples marked with `@FoliaSupport` are written for Folia too; AdvancementExample, NBSPlayer, TeamExample and PaperOnlyExample are for Paper
 - Commands are registered automatically (no plugin.yml needed)
 - APIs are auto-injected into scripts
 

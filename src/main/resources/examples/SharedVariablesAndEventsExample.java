@@ -1,75 +1,39 @@
-package examples;
+// Scripts cannot use each other's classes, but they can share variables and events.
 
-import dev.mukulx.javaskript.api.event.EventHelper;
-import dev.mukulx.javaskript.api.player.Players;
-import dev.mukulx.javaskript.api.variable.VariableHelper;
-import dev.mukulx.javaskript.api.variable.Variables;
-import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
+@FoliaSupport
+public class SharedVariablesAndEventsExample extends Script {
 
-/**
- * Demonstrates shared inter-script variables and the custom Pub/Sub event bus.
- *
- * <p>Shared variables allow any script on the server to read, write, and atomically increment
- * shared state across isolated ClassLoaders.
- *
- * <p>Custom events allow scripts to broadcast and listen to custom events without having
- * compile-time class dependencies on each other.
- */
-public class SharedVariablesAndEventsExample implements Listener {
-
-  // Auto-injected helpers
   private VariableHelper variables;
-  private EventHelper events;
 
+  @Override
   public void onEnable() {
-    // 1. Listen for custom events broadcast by ANY script on the server
-    events.onCustom(
-        "quest_completed",
-        ctx -> {
-          Player player = ctx.getPlayer();
-          String questName = ctx.get(1, String.class, "Unknown Quest");
-          int reward = ctx.get(2, Integer.class, 0);
-
-          // Update shared server stats
-          variables.increment("total_quests_completed", 1);
-
-          if (player != null) {
-            Players.msg(
-                player,
-                "<green>Quest Finished: <gold>"
-                    + questName
-                    + " <gray>(+$"
-                    + reward
-                    + ")</gray></green>");
-          }
-        });
-
-    // 2. Set an in-memory shared variable
-    variables.set("motd_event", "Double EXP Weekend Active!");
-
-    // 3. Set a persistent variable (saved to script-data/variables.json, survives restarts)
-    if (!variables.hasPersistent("server_jackpot")) {
-      variables.setPersistent("server_jackpot", 10000);
+    variables.set("motd", "Double XP weekend!"); // until the server stops
+    if (!variables.hasPersistent("jackpot")) {
+      variables.setPersistent("jackpot", 10_000); // saved to disk
     }
-  }
 
-  @EventHandler
-  public void onJoin(PlayerJoinEvent event) {
-    Player player = event.getPlayer();
+    // Any script can read them, for example with Variables.getString("motd", "")
+    on(
+        PlayerJoinEvent.class,
+        e -> send(e.getPlayer(), "<yellow>" + Variables.getString("motd", "Welcome!")));
 
-    // Increment shared player visit counter
-    long visits = variables.increment("total_server_joins", 1);
+    // Any script can send an event with any values...
+    command("quest", player -> events.fire("quest_done", player, "Dragon hunt", 50));
 
-    // Read shared variable via static facade
-    String motd = Variables.getString("motd_event", "Welcome!");
-
-    Players.msg(
-        player, "<yellow>" + motd + "</yellow> <gray>(Total logins: " + visits + ")</gray>");
-
-    // Fire a custom event that any other script can intercept
-    events.fire("player_session_start", player, System.currentTimeMillis());
+    // ...and any script can listen to it
+    events.onCustom(
+        "quest_done",
+        ctx -> {
+          long total = variables.increment("quests_done", 1);
+          send(
+              ctx.getPlayer(),
+              "<green>Quest done: <gold>"
+                  + ctx.get(1, String.class, "?")
+                  + " <gray>(+$"
+                  + ctx.get(2, Integer.class, 0)
+                  + ", quest number "
+                  + total
+                  + ")");
+        });
   }
 }

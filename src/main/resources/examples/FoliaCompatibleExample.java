@@ -1,28 +1,18 @@
-import dev.mukulx.javaskript.script.FoliaSupport;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
+// Works on Paper and Folia. @FoliaSupport tells JavaSkript so, and Folia shows no warning.
+//
+// On Folia every player and entity belongs to a region with its own thread. Inside an event or a
+// command you are on the right one. To change a player afterwards, use later(player, ticks, ...).
 
-/**
- * Example script that works on both Paper and Folia.
- *
- * <p>Mark your script with @FoliaSupport to indicate it's Folia-compatible. This prevents warnings
- * on Folia servers.
- */
 @FoliaSupport
-public class FoliaCompatibleExample implements Listener {
+public class FoliaCompatibleExample extends Script {
 
-  @EventHandler
-  public void onJoin(PlayerJoinEvent event) {
-    if (event == null || event.getPlayer() == null) return;
-
-    var player = event.getPlayer();
-
-    // This code works on both Paper and Folia
-    player.sendMessage(
-        Component.text("Welcome! This script works on both Paper and Folia!")
-            .color(NamedTextColor.GREEN));
+  @Override
+  public void onEnable() {
+    on(
+        PlayerJoinEvent.class,
+        e -> {
+          Player player = e.getPlayer();
+          later(player, 40, () -> send(player, "<green>This script works on Paper and Folia!"));
+        });
   }
 }

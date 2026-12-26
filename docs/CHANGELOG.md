@@ -14,6 +14,13 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 
 ### Fixed
 - Unloading a script without advancements no longer resends all resources to every player
+- `onExpire` of an event subscription no longer runs when the script is reloaded or unloaded
+- `ExtraInventory` example: items could be lost when the script was reloaded or the database failed. **Replace your copy if you use it**
+- `SoundExample` no longer freezes the server and `/ruby` of `ResourcePackExample` works
+- `PermissionExample`, `PlaceholderExample` and `SchedulerExample` do their setup when they are loaded later, not only at server start
+
+### Changed
+- All bundled examples extend `Script` and are about a third of their old size. Some of their commands changed; example files already on a server stay as they are
 
 ## [2.2.0] - 2026-12-26
 

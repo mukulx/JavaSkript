@@ -1,250 +1,80 @@
-package examples;
+// /balance, /pay, /baltop and /eco. Works with Vault plugins and with the built-in economy.
 
-import dev.mukulx.javaskript.api.command.CommandHelper;
-import dev.mukulx.javaskript.api.economy.Economy;
-import dev.mukulx.javaskript.api.economy.EconomyHelper;
-import dev.mukulx.javaskript.api.economy.EconomyResult;
-import dev.mukulx.javaskript.api.player.Players;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.Sound;
-import org.bukkit.entity.Player;
+@FoliaSupport
+public class EconomyExample extends Script {
 
-/**
- * Universal Economy Example for JavaSkript.
- *
- * <p>Demonstrates:
- *
- * <ul>
- *   <li>Seamless Vault (EssentialsX, CMI, UltraEconomy) & Built-in SQLite support
- *   <li>Checking balances & formatted strings ($1,500.00 vs $1.5k)
- *   <li>Safe atomic player-to-player payments (/pay)
- *   <li>Admin balance adjustments (/eco add, take, set)
- *   <li>Server richest leaderboard (/baltop)
- *   <li>Custom secondary currency registration (Gems/Tokens)
- * </ul>
- */
-public class EconomyExample {
-
-  // Auto-injected by JavaSkript
-  private EconomyHelper economy;
-  private CommandHelper commands;
-
+  @Override
   public void onEnable() {
-    Bukkit.getLogger()
-        .info("[EconomyExample] Active Economy Provider: " + Economy.getProviderName());
-
-    // 1. /balance command: View own or another player's balance
-    // Usage: /bal or /balance <player>
     commands
         .create("balance")
         .aliases("bal", "money")
-        .description("Check player balance")
-        .playerOnly()
+        .optionalArgument(CommandArgs.player("player"))
         .executesPlayer(
             (player, ctx) -> {
-              OfflinePlayer target = player;
-              if (ctx.args().length > 0) {
-                target = Bukkit.getOfflinePlayer(ctx.arg(0));
-              }
-
-              double balance = Economy.getBalance(target);
-              String formatted = Economy.format(balance);
-              String compact = Economy.formatShort(balance);
-
-              if (target.equals(player)) {
-                Players.msg(
-                    player,
-                    "<gradient:#ffaa00:#ffd700><bold>✦ BALANCE:</bold></gradient> <green>"
-                        + formatted
-                        + " <gray>("
-                        + compact
-                        + ")</gray>");
-              } else {
-                Players.msg(
-                    player,
-                    "<gold>"
-                        + target.getName()
-                        + "'s Balance:</gold> <green>"
-                        + formatted
-                        + " <gray>("
-                        + compact
-                        + ")</gray>");
-              }
-              Players.sound(player, Sound.ENTITY_EXPERIENCE_ORB_PICKUP);
+              Player target = ctx.getOrDefault("player", player);
+              send(player, "<gold>" + target.getName() + ": " + money(Economy.getBalance(target)));
             })
         .register();
 
-    // 2. /pay command: Safe atomic player-to-player transfer
-    // Usage: /pay <player> <amount>
     commands
         .create("pay")
-        .description("Send money to another player")
-        .playerOnly()
+        .argument(CommandArgs.player("player"))
+        .argument(CommandArgs.doubleNum("amount", 0.01, 1_000_000_000))
         .executesPlayer(
-            (sender, ctx) -> {
-              if (ctx.args().length < 2) {
-                Players.msg(sender, "<red>Usage: /pay <player> <amount>");
-                return;
-              }
-
-              Player target = Bukkit.getPlayer(ctx.arg(0));
-              if (target == null || !target.isOnline()) {
-                Players.msg(sender, "<red>Player not found or offline.");
-                return;
-              }
-
-              if (target.equals(sender)) {
-                Players.msg(sender, "<red>You cannot send money to yourself!");
-                return;
-              }
-
-              double amount;
-              try {
-                amount = Double.parseDouble(ctx.arg(1));
-              } catch (NumberFormatException e) {
-                Players.msg(sender, "<red>Invalid amount specified.");
-                return;
-              }
-
-              if (amount <= 0) {
-                Players.msg(sender, "<red>Amount must be greater than 0.");
-                return;
-              }
-
-              // Atomically transfer funds
-              EconomyResult result = Economy.transfer(sender, target, amount);
-              if (result.isSuccess()) {
-                Players.msg(
-                    sender,
-                    "<green>✔ Sent <bold>"
-                        + Economy.format(amount)
-                        + "</bold> to <yellow>"
-                        + target.getName()
-                        + "</yellow>! <gray>(New Balance: "
-                        + Economy.format(result.getBalance())
-                        + ")</gray>");
-                Players.sound(sender, Sound.ENTITY_PLAYER_LEVELUP);
-
-                Players.msg(
-                    target,
-                    "<green>✔ Received <bold>"
-                        + Economy.format(amount)
-                        + "</bold> from <yellow>"
-                        + sender.getName()
-                        + "</yellow>!");
-                Players.sound(target, Sound.ENTITY_EXPERIENCE_ORB_PICKUP);
-              } else {
-                Players.msg(sender, "<red>✖ Payment failed: " + result.getErrorMessage());
-                Players.sound(sender, Sound.BLOCK_NOTE_BLOCK_BASS);
-              }
-            })
+            (player, ctx) -> pay(player, ctx.getPlayer("player"), ctx.getDouble("amount")))
         .register();
 
-    // 3. /baltop command: Top balances leaderboard
-    commands
-        .create("baltop")
-        .description("View the richest players")
-        .playerOnly()
-        .executesPlayer(
-            (player, ctx) -> {
-              List<Map.Entry<UUID, Double>> top = Economy.getTopBalances(10);
-              Players.msg(
-                  player, "<gradient:#ff5555:#ffaa00><bold>✦ RICHEST PLAYERS ✦</bold></gradient>");
-              if (top.isEmpty()) {
-                Players.msg(
-                    player,
-                    "<gray>No balance records available (or using external Vault provider).");
-                return;
-              }
+    command("baltop", this::showRichest);
 
-              int rank = 1;
-              for (Map.Entry<UUID, Double> entry : top) {
-                OfflinePlayer op = Bukkit.getOfflinePlayer(entry.getKey());
-                String name = op.getName() != null ? op.getName() : "Unknown";
-                Players.msg(
-                    player,
-                    "<yellow>#"
-                        + rank
-                        + " <white>"
-                        + name
-                        + ": <green>"
-                        + Economy.format(entry.getValue()));
-                rank++;
-              }
-            })
-        .register();
-
-    // 4. /eco admin command: Add, take, and set balances
-    // Usage: /eco <add|take|set> <player> <amount>
     commands
         .create("eco")
         .permission("javaskript.admin.eco")
-        .description("Manage player balances")
+        .argument(CommandArgs.choice("action", "give", "take", "set"))
+        .argument(CommandArgs.player("player"))
+        .argument(CommandArgs.doubleNum("amount", 0, 1_000_000_000))
         .executes(
             (sender, ctx) -> {
-              if (ctx.args().length < 3) {
-                sender.sendMessage("§cUsage: /eco <add|take|set> <player> <amount>");
-                return;
-              }
-
-              String action = ctx.arg(0).toLowerCase();
-              OfflinePlayer target = Bukkit.getOfflinePlayer(ctx.arg(1));
-              double amount;
-              try {
-                amount = Double.parseDouble(ctx.arg(2));
-              } catch (NumberFormatException e) {
-                sender.sendMessage("§cInvalid amount.");
-                return;
-              }
-
-              EconomyResult res;
-              switch (action) {
-                case "add", "deposit", "give" -> {
-                  res = Economy.deposit(target, amount);
-                  if (res.isSuccess()) {
-                    sender.sendMessage(
-                        "§aAdded "
-                            + Economy.format(amount)
-                            + " to "
-                            + target.getName()
-                            + " §7(New: "
-                            + Economy.format(res.getBalance())
-                            + ")");
-                  } else {
-                    sender.sendMessage("§cFailed: " + res.getErrorMessage());
-                  }
-                }
-                case "take", "withdraw", "remove" -> {
-                  res = Economy.withdraw(target, amount);
-                  if (res.isSuccess()) {
-                    sender.sendMessage(
-                        "§aTook "
-                            + Economy.format(amount)
-                            + " from "
-                            + target.getName()
-                            + " §7(New: "
-                            + Economy.format(res.getBalance())
-                            + ")");
-                  } else {
-                    sender.sendMessage("§cFailed: " + res.getErrorMessage());
-                  }
-                }
-                case "set" -> {
-                  res = Economy.set(target, amount);
-                  if (res.isSuccess()) {
-                    sender.sendMessage(
-                        "§aSet " + target.getName() + "'s balance to " + Economy.format(amount));
-                  } else {
-                    sender.sendMessage("§cFailed: " + res.getErrorMessage());
-                  }
-                }
-                default -> sender.sendMessage("§cUnknown action. Use: add, take, or set.");
-              }
+              Player target = ctx.getPlayer("player");
+              double amount = ctx.getDouble("amount");
+              EconomyResult result =
+                  switch (ctx.getString("action")) {
+                    case "give" -> Economy.deposit(target, amount);
+                    case "take" -> Economy.withdraw(target, amount);
+                    default -> Economy.set(target, amount);
+                  };
+              send(
+                  sender,
+                  result.isSuccess()
+                      ? "<gold>" + target.getName() + " has " + money(Economy.getBalance(target))
+                      : "<red>" + result.getErrorMessage());
             })
         .register();
+  }
+
+  private void pay(Player from, Player to, double amount) {
+    if (from.equals(to)) {
+      send(from, "<red>You cannot pay yourself");
+      return;
+    }
+    // Takes and gives in one step, so no money is lost or doubled
+    EconomyResult result = Economy.transfer(from, to, amount);
+    if (!result.isSuccess()) {
+      send(from, "<red>" + result.getErrorMessage());
+      return;
+    }
+    send(from, "<gray>You sent " + money(amount) + "<gray> to " + to.getName());
+    send(to, "<gray>You got " + money(amount) + "<gray> from " + from.getName());
+  }
+
+  private void showRichest(Player player) {
+    int place = 1;
+    for (Map.Entry<UUID, Double> entry : Economy.getTopBalances(10)) {
+      String name = Bukkit.getOfflinePlayer(entry.getKey()).getName();
+      send(player, "<yellow>#" + place++ + " <white>" + name + " " + money(entry.getValue()));
+    }
+  }
+
+  private String money(double amount) {
+    return "<green>" + Economy.format(amount) + "</green>";
   }
 }

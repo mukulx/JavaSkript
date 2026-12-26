@@ -271,10 +271,9 @@ Each script has its own isolated ClassLoader, so you can use common names like `
 ## Complete Example
 
 See [MultiClassExample.java](../src/main/resources/examples/MultiClassExample.java) for a complete working example with:
-- Main listener/command class
-- PlayerManager for managing players
-- MessageManager for sending messages
-- PlayerData for storing player information
+- A main class with the events and the command
+- `Visits`, a class that remembers who is online
+- `Visit`, a record with the data of one player
 
 ## Common Mistakes
 

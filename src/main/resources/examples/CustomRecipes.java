@@ -1,107 +1,51 @@
-import dev.mukulx.javaskript.api.RecipeHelper;
-import org.bukkit.Material;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.inventory.ItemStack;
+// Every kind of recipe. Players know them when they join.
 
-public class CustomRecipes implements Listener {
+@FoliaSupport
+public class CustomRecipes extends Script {
 
   private RecipeHelper recipes;
 
+  @Override
   public void onEnable() {
-    shaped();
-    shapeless();
-    furnace();
-    blasting();
-    smoking();
-    campfire();
-    stonecutting();
-    smithing();
-  }
-
-  private void shaped() {
-    ItemStack result = new ItemStack(Material.DIAMOND, 3);
-
     recipes
-        .shaped("triple_diamond", result)
+        .shaped("triple_diamond", new ItemStack(Material.DIAMOND, 3))
         .shape("CCC", "CEC", "CCC")
         .ingredient('C', Material.COAL)
         .ingredient('E', Material.EMERALD)
-        .group("custom")
         .register();
-  }
-
-  private void shapeless() {
-    ItemStack result = new ItemStack(Material.GOLDEN_APPLE);
-
     recipes
-        .shapeless("easy_golden_apple", result)
+        .shapeless("easy_golden_apple", new ItemStack(Material.GOLDEN_APPLE))
         .add(Material.APPLE)
         .add(Material.GOLD_NUGGET, 4)
-        .group("custom")
         .register();
-  }
 
-  private void furnace() {
-    ItemStack result = new ItemStack(Material.DIAMOND);
-
+    // Cooking: experience and time in ticks
     recipes
-        .furnace("smelt_diamond", result, Material.COAL_BLOCK)
-        .experience(10.0f)
+        .furnace("smelt_diamond", new ItemStack(Material.DIAMOND), Material.COAL_BLOCK)
+        .experience(10)
         .cookTime(200)
         .register();
-  }
-
-  private void blasting() {
-    ItemStack result = new ItemStack(Material.NETHERITE_INGOT);
-
     recipes
-        .blasting("blast_netherite", result, Material.ANCIENT_DEBRIS)
-        .experience(2.0f)
-        .cookTime(100)
+        .blasting(
+            "blast_netherite", new ItemStack(Material.NETHERITE_INGOT), Material.ANCIENT_DEBRIS)
         .register();
-  }
-
-  private void smoking() {
-    ItemStack result = new ItemStack(Material.COOKED_BEEF, 2);
-
     recipes
-        .smoking("double_beef", result, Material.BEEF)
-        .experience(0.35f)
-        .cookTime(100)
+        .smoking("double_beef", new ItemStack(Material.COOKED_BEEF, 2), Material.BEEF)
         .register();
-  }
-
-  private void campfire() {
-    ItemStack result = new ItemStack(Material.COOKED_CHICKEN, 2);
-
     recipes
-        .campfire("double_chicken", result, Material.CHICKEN)
-        .experience(0.35f)
-        .cookTime(600)
+        .campfire("double_chicken", new ItemStack(Material.COOKED_CHICKEN, 2), Material.CHICKEN)
         .register();
-  }
-
-  private void stonecutting() {
-    ItemStack result = new ItemStack(Material.STONE_BRICKS, 4);
-
-    recipes.stonecutting("efficient_bricks", result, Material.STONE).group("stonework").register();
-  }
-
-  private void smithing() {
-    ItemStack result = new ItemStack(Material.NETHERITE_SWORD);
 
     recipes
-        .smithing("custom_upgrade", result)
+        .stonecutting("efficient_bricks", new ItemStack(Material.STONE_BRICKS, 4), Material.STONE)
+        .register();
+    recipes
+        .smithing("custom_upgrade", new ItemStack(Material.NETHERITE_SWORD))
         .template(Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE)
         .base(Material.DIAMOND_SWORD)
         .addition(Material.NETHERITE_INGOT)
         .register();
-  }
 
-  @EventHandler
-  public void onJoin(PlayerJoinEvent event) {
-    event.getPlayer().discoverRecipes(recipes.getRegisteredRecipes());
+    on(PlayerJoinEvent.class, e -> e.getPlayer().discoverRecipes(recipes.getRegisteredRecipes()));
   }
 }

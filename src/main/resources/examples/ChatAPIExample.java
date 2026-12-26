@@ -1,189 +1,59 @@
-package examples;
+// Chat with buttons, questions and pages: /chatdemo
 
-import dev.mukulx.javaskript.api.chat.ChatHelper;
-import dev.mukulx.javaskript.api.command.CommandHelper;
-import dev.mukulx.javaskript.api.player.Players;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import org.bukkit.Sound;
+@FoliaSupport
+public class ChatAPIExample extends Script {
 
-/**
- * Modern Interactive Chat API Example for JavaSkript.
- *
- * <p>Demonstrates:
- *
- * <ul>
- *   <li>Interactive Clickable & Hoverable Text with Commands, URLs, and Lambda Callbacks
- *   <li>1-Line Confirmations with Clickable [CONFIRM] and [CANCEL] Buttons
- *   <li>Private Chat Prompts with Validation (Text & Numbers)
- *   <li>Paginated Chat Lists with Clickable [◀ Previous] & [Next ▶] Page Controls
- *   <li>Pixel-Perfect Centered Chat Banners
- * </ul>
- */
-public class ChatAPIExample {
+  private final Map<String, Consumer<Player>> demos = new TreeMap<>();
 
-  // Auto-injected by JavaSkript
-  private ChatHelper chat;
-  private CommandHelper commands;
-
+  @Override
   public void onEnable() {
+    demos.put("buttons", this::buttons);
+    demos.put(
+        "confirm",
+        p ->
+            chat.confirm(p)
+                .question("<gold>Buy the fly perk?")
+                .accept("<green>[YES]", who -> send(who, "<green>Bought!"), "Buy it")
+                .deny("<red>[NO]", who -> send(who, "<red>Maybe later"), "Keep your money")
+                .timeout(Duration.ofSeconds(20))
+                .onTimeout(who -> send(who, "<gray>Too slow"))
+                .send());
 
-    // Main demo command: /chatdemo
+    // The next message of the player is the answer, and nobody else sees it
+    demos.put(
+        "question",
+        p -> chat.prompt(p, "<yellow>Your title?", (who, text) -> send(who, "Title: " + text)));
+    demos.put(
+        "number",
+        p ->
+            chat.promptInteger(
+                p, "<yellow>Bet 1 to 1000", 1, 1000, (who, bet) -> send(who, "<aqua>Bet: " + bet)));
+    demos.put(
+        "pages",
+        p ->
+            chat.pager(p, "Warps", IntStream.rangeClosed(1, 25).mapToObj(i -> "Warp " + i).toList())
+                .pageSize(6)
+                .send(1));
+    demos.put("centered", p -> chat.sendCentered(p, "<gold><bold>✦ EVENT ✦"));
+
     commands
         .create("chatdemo")
-        .description("Explore JavaSkript Interactive Chat API")
-        .subcommand(
-            "buttons",
-            sub ->
-                sub.executesPlayer(
-                    (player, ctx) -> {
-
-                      // 1. Rich Interactive Clickable Buttons
-                      chat.builder()
-                          .text(
-                              "<gradient:#ff5555:#ffaa00><bold>✦ CHAT BUTTONS ✦</bold></gradient>")
-                          .newLine()
-                          .text("<yellow>Interactive Actions: ")
-                          .newLine()
-                          // Click to run command:
-                          .clickRun(
-                              "<green><bold>[Claim Kit]</bold></green>",
-                              "/kit starter",
-                              "<gray>Click to receive Starter Kit!")
-                          .space()
-                          // Click to suggest command into chatbox:
-                          .clickSuggest(
-                              "<aqua><bold>[Message Admin]</bold></aqua>",
-                              "/msg admin ",
-                              "<gray>Click to pre-fill message command")
-                          .space()
-                          // Click to copy text to clipboard:
-                          .clickCopy(
-                              "<light_purple><bold>[Copy IP]</bold></light_purple>",
-                              "play.myserver.net",
-                              "<gray>Click to copy server IP to clipboard")
-                          .space()
-                          // Click to open external URL:
-                          .clickUrl(
-                              "<gold><bold>[Discord]</bold></gold>",
-                              "https://discord.gg/minecraft",
-                              "<gray>Click to open our Discord community")
-                          .newLine()
-                          // Click to execute an in-memory Java lambda callback directly!
-                          .clickAction(
-                              "<yellow><bold>[⚡ Mystery Reward (Java Lambda)]</bold></yellow>",
-                              p -> {
-                                Players.sound(p, Sound.ENTITY_PLAYER_LEVELUP);
-                                Players.title(p, "<gold>MYSTERY REWARD!", "<yellow>+500 Coins");
-                                Players.msg(
-                                    p, "<green>✔ You triggered a live Java lambda click action!");
-                              },
-                              "<gray>Click to trigger custom Java code!")
-                          .send(player);
-                    }))
-        .subcommand(
-            "confirm",
-            sub ->
-                sub.executesPlayer(
-                    (player, ctx) -> {
-
-                      // 2. Interactive Confirm/Deny Workflow
-                      chat.confirm(player)
-                          .question(
-                              "<gold>Purchase <yellow>Fly Perk</yellow> for <green>$5,000</green>?")
-                          .accept(
-                              "<green><bold>[CONFIRM PURCHASE]</bold></green>",
-                              p -> {
-                                Players.sound(p, Sound.ENTITY_PLAYER_LEVELUP);
-                                Players.msg(p, "<green>✔ Perk purchased! Flight mode enabled.");
-                              },
-                              "<gray>Click to confirm purchase")
-                          .deny(
-                              "<red><bold>[CANCEL]</bold></red>",
-                              p -> {
-                                Players.sound(p, Sound.BLOCK_NOTE_BLOCK_BASS);
-                                Players.msg(p, "<red>✖ Purchase canceled.");
-                              },
-                              "<gray>Click to reject purchase")
-                          .timeout(Duration.ofSeconds(20))
-                          .onTimeout(p -> Players.msg(p, "<gray>Transaction timed out."))
-                          .send();
-                    }))
-        .subcommand(
-            "prompt",
-            sub ->
-                sub.executesPlayer(
-                    (player, ctx) -> {
-
-                      // 3. Private Chat Input Prompt
-                      // Captures player's next chat message, hides it from everyone else!
-                      chat.prompt(
-                          player,
-                          "<yellow>Type your new player title in chat (or type 'cancel'):",
-                          (p, title) -> {
-                            Players.sound(p, Sound.ENTITY_EXPERIENCE_ORB_PICKUP);
-                            Players.msg(
-                                p, "<green>✔ Title updated to: <yellow>" + title + "</yellow>!");
-                          });
-                    }))
-        .subcommand(
-            "number",
-            sub ->
-                sub.executesPlayer(
-                    (player, ctx) -> {
-
-                      // 4. Validated Numeric Prompt (1 - 1,000)
-                      chat.promptInteger(
-                          player,
-                          "<yellow>Enter diamond bet amount (1 - 1,000):",
-                          1,
-                          1000,
-                          (p, amount) -> {
-                            Players.sound(p, Sound.ENTITY_PLAYER_LEVELUP);
-                            Players.msg(
-                                p,
-                                "<aqua>💎 You placed a bet of <bold>"
-                                    + amount
-                                    + "</bold> Diamonds!");
-                          });
-                    }))
-        .subcommand(
-            "pager",
-            sub ->
-                sub.executesPlayer(
-                    (player, ctx) -> {
-
-                      // 5. Paginated Interactive List with Clickable [◀ Previous] & [Next ▶]
-                      List<String> items = new ArrayList<>();
-                      for (int i = 1; i <= 25; i++) {
-                        items.add("Warp Island #" + i);
-                      }
-
-                      chat.pager(player, "Server Warps", items)
-                          .pageSize(6)
-                          .header("<gold>✦ %title% <gray>(Page %page%/%max%)</gray> ✦")
-                          .formatter((index, warp) -> "<yellow>#" + index + " <white>" + warp)
-                          .send(1);
-                    }))
-        .subcommand(
-            "banner",
-            sub ->
-                sub.executesPlayer(
-                    (player, ctx) -> {
-
-                      // 6. Pixel-Perfect Centered Chat Banners
-                      chat.sendCentered(
-                          player, "<gold>------------------------------------</gold>");
-                      chat.sendCentered(
-                          player,
-                          "<gradient:#ff5555:#ffaa00><bold>✦ MYTHIC EVENT ACTIVE ✦</bold></gradient>");
-                      chat.sendCentered(
-                          player, "<yellow>Double EXP & Loot enabled across all realms!</yellow>");
-                      chat.sendCentered(player, "<gray>Ends in: 2h 45m</gray>");
-                      chat.sendCentered(
-                          player, "<gold>------------------------------------</gold>");
-                    }))
+        .argument(CommandArgs.choice("demo", demos::keySet))
+        .executesPlayer((player, ctx) -> demos.get(ctx.getString("demo")).accept(player))
         .register();
+  }
+
+  private void buttons(Player player) {
+    chat.builder()
+        .clickRun("<green>[Help]", "/help", "Runs a command")
+        .space()
+        .clickSuggest("<aqua>[Message]", "/msg ", "Writes into the chat box")
+        .space()
+        .clickCopy("<light_purple>[Copy IP]", "play.example.net", "Copies text")
+        .space()
+        .clickUrl("<gold>[Website]", "https://papermc.io", "Opens a page")
+        .space()
+        .clickAction("<yellow>[Surprise]", p -> send(p, "<yellow>Boo!"), "Runs your code")
+        .send(player);
   }
 }
