@@ -59,6 +59,7 @@ tasks.processResources {
 spotless {
     java {
         target("src/**/*.java")
+        targetExclude("src/main/resources/examples/**")
         googleJavaFormat()
         removeUnusedImports()
         trimTrailingWhitespace()
