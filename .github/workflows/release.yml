@@ -61,9 +61,64 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check the Modrinth token
+        if: steps.check_release.outputs.exists != 'true'
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          if [[ -z "${MODRINTH_TOKEN}" ]]; then
+            echo "::error::Add the MODRINTH_TOKEN secret in the repository settings."
+            exit 1
+          fi
+
+      - name: Read release notes from the changelog
+        if: steps.check_release.outputs.exists != 'true'
+        env:
+          VERSION: ${{ steps.get_version.outputs.version }}
+        run: |
+          awk -v v="${VERSION}" '
+            /^## / { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
+            found
+          ' docs/CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::docs/CHANGELOG.md has no notes for ${VERSION}. Add a '## [${VERSION}]' section."
+            exit 1
+          fi
+          cat release-notes.md
+
       - name: Build with Gradle
         if: steps.check_release.outputs.exists != 'true'
         run: ./gradlew clean build shadowJar --no-daemon
+
+      # Before the GitHub release, because that creates the tag and a second run would then stop early
+      - name: Publish on Modrinth
+        if: steps.check_release.outputs.exists != 'true'
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          VERSION: ${{ steps.get_version.outputs.version }}
+          PROJECT: DYqeyxbi
+          LOADERS: '["paper", "folia", "purpur"]'
+          GAME_VERSIONS: '["1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3", "26.4", "26.4.1"]'
+        run: |
+          API=https://api.modrinth.com/v2
+          if curl -fsS --retry 3 "${API}/project/${PROJECT}/version" | jq -e --arg v "${VERSION}" 'any(.version_number == $v)' > /dev/null; then
+            echo "Version ${VERSION} is already on Modrinth."
+            exit 0
+          fi
+          jq -n --rawfile notes release-notes.md --arg v "${VERSION}" --arg project "${PROJECT}" \
+            --argjson loaders "${LOADERS}" --argjson games "${GAME_VERSIONS}" '{
+              project_id: $project, name: "JavaSkript \($v)", version_number: $v, changelog: $notes,
+              version_type: "release", loaders: $loaders, game_versions: $games, dependencies: [],
+              featured: false, file_parts: ["jar"], primary_file: "jar"
+            }' > modrinth.json
+          code=$(curl -sS -o answer.json -w '%{http_code}' -H "Authorization: ${MODRINTH_TOKEN}" \
+            -F 'data=<modrinth.json;type=application/json' \
+            -F "jar=@build/libs/JavaSkript-${VERSION}.jar;type=application/java-archive" "${API}/version")
+          if [[ "${code}" != 2* ]]; then
+            echo "::error::Modrinth answered ${code}: $(cat answer.json)"
+            exit 1
+          fi
+          echo "Published ${VERSION} on Modrinth."
 
       - name: Create or Update GitHub Release
         if: steps.check_release.outputs.exists != 'true'
@@ -71,6 +126,7 @@ jobs:
         with:
           tag_name: ${{ steps.get_version.outputs.tag }}
           name: JavaSkript v${{ steps.get_version.outputs.version }}
+          body_path: release-notes.md
           files: build/libs/JavaSkript-*.jar
           draft: false
           prerelease: false
