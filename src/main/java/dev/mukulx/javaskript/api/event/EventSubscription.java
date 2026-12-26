@@ -53,7 +53,10 @@ public interface EventSubscription<T extends Event> {
    */
   EventSubscription<T> expireAfter(long ticks);
 
-  /** Callback invoked when the subscription is cancelled or expires. */
+  /**
+   * Callback invoked when the subscription is cancelled or expires. Not invoked when the script is
+   * unloaded or reloaded.
+   */
   EventSubscription<T> onExpire(Runnable callback);
 
   /** Callback invoked if the event consumer throws an exception. */

@@ -232,7 +232,7 @@ public class EventHelper {
   /** Unregister all active subscriptions registered by this helper. */
   public void unregisterAll() {
     for (EventSubscriptionImpl<?> sub : subscriptions) {
-      sub.unsubscribe();
+      sub.stop(); // the script goes away, nothing expired
     }
     subscriptions.clear();
     if (plugin != null && plugin.getEventBus() != null) {
@@ -364,17 +364,25 @@ public class EventHelper {
 
     @Override
     public void unsubscribe() {
-      if (subscribed.compareAndSet(true, false)) {
-        HandlerList.unregisterAll(this);
-        subscriptions.remove(this);
-        cancelScheduledTask();
-        if (onExpireCallback != null) {
-          try {
-            onExpireCallback.run();
-          } catch (Throwable ignored) {
-          }
+      if (stop() && onExpireCallback != null) {
+        try {
+          onExpireCallback.run();
+        } catch (Throwable t) {
+          dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
+              plugin, scriptName, "onExpire of " + eventClass.getSimpleName(), t);
         }
       }
+    }
+
+    /** Stop listening without telling the script, and return whether it was listening. */
+    private boolean stop() {
+      if (!subscribed.compareAndSet(true, false)) {
+        return false;
+      }
+      HandlerList.unregisterAll(this);
+      subscriptions.remove(this);
+      cancelScheduledTask();
+      return true;
     }
 
     @Override
