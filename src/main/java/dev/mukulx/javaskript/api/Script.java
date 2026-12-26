@@ -10,6 +10,8 @@ import dev.mukulx.javaskript.api.event.EventHelper;
 import dev.mukulx.javaskript.api.event.EventSubscription;
 import dev.mukulx.javaskript.api.gui.ItemBuilder;
 import dev.mukulx.javaskript.api.gui.Menu;
+import dev.mukulx.javaskript.api.particle.ParticleEffect;
+import dev.mukulx.javaskript.api.particle.ParticleHelper;
 import dev.mukulx.javaskript.api.sidebar.Sidebar;
 import dev.mukulx.javaskript.api.sidebar.SidebarHelper;
 import dev.mukulx.javaskript.util.TextUtil;
@@ -18,8 +20,10 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Particle;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -50,6 +54,7 @@ public abstract class Script {
   protected DialogHelper dialogs;
   protected SidebarHelper sidebars;
   protected HologramHelper holograms;
+  protected ParticleHelper particles;
   protected MannequinHelper mannequins;
   protected BossBarHelper bossBars;
   protected ActionBarHelper actionBars;
@@ -132,6 +137,41 @@ public abstract class Script {
   /** Ask yes or no in a window. The action runs on yes. */
   protected void confirm(Player player, String question, Runnable yes) {
     dialogs.confirmation(question).onYes("Yes", (Player who) -> yes.run()).onNo("No").send(player);
+  }
+
+  // ==========================================
+  // Particles
+  // ==========================================
+
+  /**
+   * Particles to show with {@code spawn(...)} or as a shape. The text is the name and any options.
+   *
+   * @param text e.g. {@code flame} or {@code dust red size:2 count:20}
+   */
+  protected ParticleEffect particle(String text) {
+    return particles.create(text);
+  }
+
+  protected ParticleEffect particle(Particle particle) {
+    return particles.create(particle);
+  }
+
+  /** Show particles at a place. */
+  protected ParticleEffect particle(Location location, String text) {
+    return particles.create(text).spawn(location);
+  }
+
+  protected ParticleEffect particle(Location location, String text, int count) {
+    return particles.create(text).count(count).spawn(location);
+  }
+
+  /** Show particles at an entity or player. */
+  protected ParticleEffect particle(Entity entity, String text) {
+    return particles.create(text).spawn(entity);
+  }
+
+  protected ParticleEffect particle(Entity entity, String text, int count) {
+    return particles.create(text).count(count).spawn(entity);
   }
 
   // ==========================================

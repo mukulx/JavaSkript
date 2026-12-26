@@ -80,6 +80,11 @@ public final class Players {
     get().sound(location, sound, volume, pitch);
   }
 
+  /** Show particles only to this player, e.g. {@code "heart count:5"}. */
+  public static void particle(Player player, String particle) {
+    dev.mukulx.javaskript.api.particle.Particles.show(player, particle);
+  }
+
   public static void title(Player player, String title, String subtitle) {
     get().title(player, title, subtitle);
   }

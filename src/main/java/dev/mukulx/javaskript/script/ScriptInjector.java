@@ -70,6 +70,9 @@ final class ScriptInjector {
               field.set(instance, owner.getPDC());
             } else if (HologramHelper.class.isAssignableFrom(type)) {
               field.set(instance, owner.getHolograms());
+            } else if (dev.mukulx.javaskript.api.particle.ParticleHelper.class.isAssignableFrom(
+                type)) {
+              field.set(instance, owner.getParticles());
             } else if (dev.mukulx.javaskript.api.MannequinHelper.class.isAssignableFrom(type)) {
               field.set(instance, owner.getMannequins());
             } else if (dev.mukulx.javaskript.api.AdvancementHelper.class.isAssignableFrom(type)) {
