@@ -2,6 +2,19 @@
 
 All notable changes to JavaSkript are documented in GitHub Releases.
 
+## [Unreleased]
+
+### Performance
+- `/js reload`, `/js load` and `/js restart` for all scripts are spread over several ticks instead of freezing the server
+- Changed scripts compile about 3x faster when there are many of them
+- Event handlers cost about half as much; busy ones are timed once in 64 calls unless `/js profile start` is running
+- `config.set` no longer waits for the disk; `config.save()` still does
+- Script databases use write-ahead logging, which makes writes much faster. Copy the `-wal` file too when backing up a running server
+- Repeated MiniMessage texts are parsed once
+
+### Fixed
+- Unloading a script without advancements no longer resends all resources to every player
+
 ## [2.2.0] - 2026-12-26
 
 ### Added

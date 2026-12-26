@@ -405,7 +405,7 @@ double multiplier = config.getDouble("multiplier", 1.0);
 boolean debug = config.getBoolean("debug", false);
 List<String> list = config.getStringList("allowed-worlds");
 
-config.set("title", "New Title"); // Saves atomically
+config.set("title", "New Title"); // Saved in the background; config.save() writes right away
 ```
 
 #### 7. Multi-File YAML
