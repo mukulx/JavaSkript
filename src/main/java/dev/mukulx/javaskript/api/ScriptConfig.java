@@ -6,11 +6,16 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.ConcurrentModificationException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import org.bukkit.configuration.ConfigurationSection;
@@ -43,6 +48,20 @@ public class ScriptConfig {
   private final File scriptFolder;
   private final Map<String, FileConfiguration> configCache;
 
+  private static final long SAVE_DELAY_MILLIS = 250;
+  // Instances with changes that are not on disk yet
+  private static final Set<ScriptConfig> UNSAVED = ConcurrentHashMap.newKeySet();
+
+  /** A change waiting to be written: its text, or null to create the text when it is written. */
+  private record Unsaved(long version, String text) {}
+
+  private final Map<String, Unsaved> unsaved = new HashMap<>(); // guarded by this
+  private long version; // guarded by this
+  private boolean saveQueued; // guarded by this
+  // Held only while writing, and never while waiting for "this"
+  private final Object diskLock = new Object();
+  private final Map<String, Long> written = new HashMap<>(); // guarded by diskLock
+
   public ScriptConfig(JavaSkriptPlugin plugin, String scriptName) {
     this.plugin = plugin;
     this.scriptName = ScriptStorage.id(scriptName);
@@ -73,6 +92,8 @@ public class ScriptConfig {
     if (cached != null) {
       return cached;
     }
+    // Another instance of this script may have changed the same file a moment ago
+    flush(scriptFolder);
     // Loading inside computeIfAbsent would take the map lock before this one, while saving takes
     // them the other way round; two threads doing both at once would block each other forever
     synchronized (this) {
@@ -126,12 +147,6 @@ public class ScriptConfig {
   }
 
   /**
-   * Save a configuration to disk atomically with zero risk of corruption.
-   *
-   * @param fileName The YAML file name
-   * @param config The configuration instance to persist
-   */
-  /**
    * The script now runs with an empty config, and its next save would replace the file. Keep a copy
    * so a typo never costs the whole config.
    */
@@ -158,33 +173,156 @@ public class ScriptConfig {
                 + error.getMessage());
   }
 
-  public synchronized void saveConfig(String fileName, FileConfiguration config) {
+  /**
+   * Save a configuration to disk now. The write is atomic, so a crash never leaves half a file.
+   *
+   * @param fileName The YAML file name
+   * @param config The configuration instance to persist
+   */
+  public void saveConfig(String fileName, FileConfiguration config) {
     String normalized = normalizeFileName(fileName);
+    String text;
+    long current;
+    synchronized (this) {
+      configCache.put(normalized, config);
+      unsaved.remove(normalized);
+      text = config.saveToString();
+      current = ++version;
+    }
+    write(normalized, text, current);
+  }
+
+  /**
+   * Save a changed configuration in the background, one write for every change made within a short
+   * delay.
+   *
+   * @param simple whether only a number, text or boolean was changed. Anything else is turned into
+   *     text right away, because the script may go on to change the list or item it passed.
+   */
+  private synchronized void saveLater(String fileName, FileConfiguration config, boolean simple) {
+    String normalized = normalizeFileName(fileName);
+    configCache.put(normalized, config);
+    Unsaved waiting = unsaved.get(normalized);
+    boolean asText = waiting == null || waiting.text() != null || !simple;
+    if (asText && simple) {
+      asText = !isPlain(config);
+    }
+    unsaved.put(normalized, new Unsaved(++version, asText ? config.saveToString() : null));
+    UNSAVED.add(this);
+    if (!saveQueued) {
+      saveQueued = true;
+      CompletableFuture.delayedExecutor(SAVE_DELAY_MILLIS, TimeUnit.MILLISECONDS)
+          .execute(this::flush);
+    }
+  }
+
+  /** Whether the values are safe to read on another thread, unlike items or locations. */
+  private static boolean isPlain(Object value) {
+    if (value instanceof ConfigurationSection section) {
+      return isPlain(section.getValues(false).values());
+    }
+    if (value instanceof Map<?, ?> map) {
+      return isPlain(map.values());
+    }
+    if (value instanceof Collection<?> values) {
+      for (Object each : values) {
+        if (!isPlain(each)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return isSimple(value);
+  }
+
+  private static boolean isSimple(Object value) {
+    return value == null
+        || value instanceof String
+        || value instanceof Number
+        || value instanceof Boolean;
+  }
+
+  /** Write every change that is still waiting for its background save. */
+  public void flush() {
+    Map<String, Unsaved> changes = new HashMap<>();
+    synchronized (this) {
+      saveQueued = false;
+      UNSAVED.remove(this);
+      for (Map.Entry<String, Unsaved> entry : unsaved.entrySet()) {
+        Unsaved change = entry.getValue();
+        String text = change.text();
+        if (text == null) {
+          FileConfiguration config = configCache.get(entry.getKey());
+          if (config == null) {
+            continue; // dropped by a reload on another thread
+          }
+          text = toText(config);
+        }
+        changes.put(entry.getKey(), new Unsaved(change.version(), text));
+      }
+      unsaved.clear();
+    }
+    changes.forEach((file, change) -> write(file, change.text(), change.version()));
+  }
+
+  private static String toText(FileConfiguration config) {
+    for (int attempt = 1; ; attempt++) {
+      try {
+        return config.saveToString();
+      } catch (ConcurrentModificationException e) {
+        // The script is changing getConfig() directly right now
+        if (attempt == 5) {
+          throw e;
+        }
+        Thread.yield();
+      }
+    }
+  }
+
+  /** Write the waiting changes of every script. Called when the plugin disables. */
+  public static void flushAll() {
+    UNSAVED.forEach(ScriptConfig::flush);
+  }
+
+  private static void flush(File folder) {
+    for (ScriptConfig config : UNSAVED) {
+      if (config.scriptFolder.equals(folder)) {
+        config.flush();
+      }
+    }
+  }
+
+  /** Write everything the script changed, also through instances it created itself. */
+  public void close() {
+    flush(scriptFolder);
+  }
+
+  private void write(String normalized, String text, long textVersion) {
     File configFile = new File(scriptFolder, normalized);
     File tempFile = new File(scriptFolder, normalized + ".tmp");
-
-    try {
-      if (!scriptFolder.exists()) {
-        scriptFolder.mkdirs();
+    synchronized (diskLock) {
+      if (written.getOrDefault(normalized, 0L) >= textVersion) {
+        return; // something newer was written, or the file was deleted
       }
-
-      // Write to temp file first to prevent partial 0-byte writes on server crashes
-      config.save(tempFile);
-
-      // Atomically replace target file
       try {
-        Files.move(
-            tempFile.toPath(),
-            configFile.toPath(),
-            StandardCopyOption.ATOMIC_MOVE,
-            StandardCopyOption.REPLACE_EXISTING);
-      } catch (IOException e) {
-        Files.move(tempFile.toPath(), configFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-      }
+        Files.createDirectories(scriptFolder.toPath());
+        // Write to temp file first to prevent partial 0-byte writes on server crashes
+        Files.writeString(tempFile.toPath(), text);
 
-      configCache.put(normalized, config);
-    } catch (IOException e) {
-      plugin.getLogger().log(Level.SEVERE, "Failed to save config file: " + normalized, e);
+        // Atomically replace target file
+        try {
+          Files.move(
+              tempFile.toPath(),
+              configFile.toPath(),
+              StandardCopyOption.ATOMIC_MOVE,
+              StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+          Files.move(tempFile.toPath(), configFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        written.put(normalized, textVersion);
+      } catch (IOException e) {
+        plugin.getLogger().log(Level.SEVERE, "Failed to save config file: " + normalized, e);
+      }
     }
   }
 
@@ -204,7 +342,7 @@ public class ScriptConfig {
   }
 
   /** Save all currently cached configurations to disk. */
-  public synchronized void saveAll() {
+  public void saveAll() {
     for (Map.Entry<String, FileConfiguration> entry : configCache.entrySet()) {
       saveConfig(entry.getKey(), entry.getValue());
     }
@@ -216,8 +354,9 @@ public class ScriptConfig {
    * @param fileName The YAML file name
    * @return The freshly reloaded FileConfiguration
    */
-  public synchronized FileConfiguration reloadConfig(String fileName) {
+  public FileConfiguration reloadConfig(String fileName) {
     String normalized = normalizeFileName(fileName);
+    flush(); // or the changes still in memory would be lost
     configCache.remove(normalized);
     return getConfig(normalized);
   }
@@ -243,14 +382,14 @@ public class ScriptConfig {
   public void setFileHeader(String fileName, String... headerLines) {
     FileConfiguration config = getConfig(fileName);
     config.options().setHeader(List.of(headerLines));
-    saveConfig(fileName, config);
+    saveLater(fileName, config, false);
   }
 
   /** Set file header comment lines for a named config using a list. */
   public void setHeader(String fileName, List<String> headerLines) {
     FileConfiguration config = getConfig(fileName);
     config.options().setHeader(headerLines);
-    saveConfig(fileName, config);
+    saveLater(fileName, config, false);
   }
 
   /** Get top-of-file header comments. */
@@ -274,7 +413,7 @@ public class ScriptConfig {
   public void setComments(String fileName, String path, List<String> comments) {
     FileConfiguration config = getConfig(fileName);
     config.setComments(path, comments);
-    saveConfig(fileName, config);
+    saveLater(fileName, config, false);
   }
 
   /** Get comments above a specific key. */
@@ -294,7 +433,7 @@ public class ScriptConfig {
   public void setInlineComments(String fileName, String path, List<String> comments) {
     FileConfiguration config = getConfig(fileName);
     config.setInlineComments(path, comments);
-    saveConfig(fileName, config);
+    saveLater(fileName, config, false);
   }
 
   public List<String> getInlineComments(String path) {
@@ -347,7 +486,7 @@ public class ScriptConfig {
     }
 
     if (modified) {
-      saveConfig(fileName, config);
+      saveLater(fileName, config, false);
     }
   }
 
@@ -379,8 +518,7 @@ public class ScriptConfig {
     migrate(DEFAULT_CONFIG, targetVersion, migrationAction);
   }
 
-  public synchronized void migrate(
-      String fileName, int targetVersion, Consumer<ScriptConfig> migrationAction) {
+  public void migrate(String fileName, int targetVersion, Consumer<ScriptConfig> migrationAction) {
     int currentVersion = getVersion(fileName);
     if (currentVersion < targetVersion) {
       plugin
@@ -405,7 +543,7 @@ public class ScriptConfig {
             List.of(
                 "Configuration version - automatically managed by script migrations.",
                 "Do not modify manually."));
-        saveConfig(fileName, config);
+        saveLater(fileName, config, false);
         plugin
             .getLogger()
             .info(
@@ -422,19 +560,22 @@ public class ScriptConfig {
   }
 
   /**
-   * Execute multiple configuration edits in memory and flush to disk in a single atomic save.
+   * Execute multiple configuration edits in memory and flush to disk in a single atomic save a
+   * moment later.
    *
    * @param batchAction The consumer performing set / addDefault actions
    */
-  public synchronized void batch(Consumer<FileConfiguration> batchAction) {
+  public void batch(Consumer<FileConfiguration> batchAction) {
     batch(DEFAULT_CONFIG, batchAction);
   }
 
-  public synchronized void batch(String fileName, Consumer<FileConfiguration> batchAction) {
+  public void batch(String fileName, Consumer<FileConfiguration> batchAction) {
     FileConfiguration config = getConfig(fileName);
     if (batchAction != null) {
-      batchAction.accept(config);
-      saveConfig(fileName, config);
+      synchronized (this) {
+        batchAction.accept(config);
+        saveLater(fileName, config, false);
+      }
     }
   }
 
@@ -614,37 +755,44 @@ public class ScriptConfig {
   // Setters & Deletion
   // ==========================================
 
-  /** Set a value in default config.yml and save immediately. */
+  /** Set a value in default config.yml. It is saved in the background a moment later. */
   public void set(String path, Object value) {
     set(DEFAULT_CONFIG, path, value);
   }
 
-  /** Set a value in a named configuration and save immediately. */
+  /** Set a value in a named configuration. It is saved in the background a moment later. */
   public void set(String fileName, String path, Object value) {
     FileConfiguration config = getConfig(fileName);
-    config.set(path, value);
-    saveConfig(fileName, config);
+    synchronized (this) {
+      config.set(path, value);
+      saveLater(fileName, config, isSimple(value));
+    }
   }
 
-  /** Set a value in in-memory cache without saving to disk immediately. */
+  /** Set a value in the in-memory cache only; the next save writes it. */
   public void setMemory(String path, Object value) {
     setMemory(DEFAULT_CONFIG, path, value);
   }
 
   public void setMemory(String fileName, String path, Object value) {
-    getConfig(fileName).set(path, value);
+    FileConfiguration config = getConfig(fileName);
+    synchronized (this) {
+      config.set(path, value);
+    }
   }
 
-  /** Remove a key and save immediately. */
+  /** Remove a key. The file is saved in the background a moment later. */
   public void remove(String path) {
     remove(DEFAULT_CONFIG, path);
   }
 
   public void remove(String fileName, String path) {
     FileConfiguration config = getConfig(fileName);
-    if (config.contains(path)) {
-      config.set(path, null);
-      saveConfig(fileName, config);
+    synchronized (this) {
+      if (config.contains(path)) {
+        config.set(path, null);
+        saveLater(fileName, config, true);
+      }
     }
   }
 
@@ -665,11 +813,19 @@ public class ScriptConfig {
     return new File(scriptFolder, normalized).exists();
   }
 
-  public synchronized boolean deleteConfig(String fileName) {
+  public boolean deleteConfig(String fileName) {
     String normalized = normalizeFileName(fileName);
-    configCache.remove(normalized);
-    File configFile = new File(scriptFolder, normalized);
-    return configFile.exists() && configFile.delete();
+    long current;
+    synchronized (this) {
+      configCache.remove(normalized);
+      unsaved.remove(normalized);
+      current = ++version;
+    }
+    synchronized (diskLock) {
+      written.put(normalized, current); // a save that has already started must not bring it back
+      File configFile = new File(scriptFolder, normalized);
+      return configFile.exists() && configFile.delete();
+    }
   }
 
   public List<String> listConfigs() {

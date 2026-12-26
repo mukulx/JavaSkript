@@ -112,6 +112,7 @@ public class ScriptInstance {
       this.scheduler = new ScriptScheduler(plugin, scriptKey);
       context.own("scheduled tasks", scheduler::close);
       this.config = new ScriptConfig(plugin, scriptKey);
+      context.own("config", config::close);
       this.database = new DatabaseHelper(plugin, scriptKey);
       context.own("database", database::close);
       this.placeholders = new PlaceholderHelper(plugin, scriptKey);

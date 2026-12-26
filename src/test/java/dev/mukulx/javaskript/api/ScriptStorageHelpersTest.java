@@ -92,4 +92,77 @@ class ScriptStorageHelpersTest {
     cooldowns.reset(player, "HEAL");
     assertFalse(cooldowns.isOnCooldown(player, "heal"));
   }
+
+  private String onDisk() throws Exception {
+    return Files.readString(files("config.yml").get(0));
+  }
+
+  @Test
+  void changedValuesAreSavedInTheBackground() throws Exception {
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    for (int i = 0; i <= 500; i++) {
+      config.set("price", i);
+    }
+    assertEquals(500, config.getInt("price", 0));
+
+    long deadline = System.nanoTime() + 10_000_000_000L;
+    while (!onDisk().contains("price: 500") && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    assertTrue(onDisk().contains("price: 500"));
+  }
+
+  @Test
+  void closingWritesChangesOfEveryInstanceOfTheScript() throws Exception {
+    ScriptConfig own = new ScriptConfig(plugin, "Shop.java");
+    ScriptConfig created = new ScriptConfig(plugin, "Shop.java");
+    created.set("price", 7);
+
+    own.close();
+
+    assertTrue(onDisk().contains("price: 7"));
+  }
+
+  @Test
+  void aNewInstanceSeesChangesThatWereNotSavedYet() {
+    new ScriptConfig(plugin, "Shop.java").set("price", 7);
+
+    assertEquals(7, new ScriptConfig(plugin, "Shop.java").getInt("price", 0));
+  }
+
+  @Test
+  void aListIsSavedAsItWasWhenItWasSet() throws Exception {
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    List<String> items = new java.util.ArrayList<>(List.of("sword", "bow"));
+    config.set("price", 1);
+    config.set("items", items);
+    items.clear();
+
+    config.flush();
+
+    assertTrue(onDisk().contains("sword"));
+    assertTrue(onDisk().contains("price: 1"));
+  }
+
+  @Test
+  void savingAndDeletingBeatAnEarlierBackgroundSave() throws Exception {
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    config.set("price", 1);
+    config.setMemory("price", 2);
+    config.save();
+    assertTrue(onDisk().contains("price: 2"));
+
+    config.set("price", 3);
+    assertTrue(config.deleteConfig("config.yml"));
+    config.flush();
+    assertTrue(files("config.yml").isEmpty());
+  }
+
+  @Test
+  void reloadingKeepsUnsavedChanges() {
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    config.set("price", 9);
+    config.reload();
+    assertEquals(9, config.getInt("price", 0));
+  }
 }

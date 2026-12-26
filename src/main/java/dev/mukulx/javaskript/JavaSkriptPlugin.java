@@ -318,6 +318,13 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       getLogger().log(Level.SEVERE, "Error saving player data", t);
     }
 
+    // Scripts save on unload; this covers changes their own threads made after that
+    try {
+      dev.mukulx.javaskript.api.ScriptConfig.flushAll();
+    } catch (Throwable t) {
+      getLogger().log(Level.SEVERE, "Error saving script configs", t);
+    }
+
     // Save shared persistent variables
     try {
       if (variableHelper != null) {
