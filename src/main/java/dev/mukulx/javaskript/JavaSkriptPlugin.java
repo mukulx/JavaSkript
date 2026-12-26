@@ -1,7 +1,11 @@
 package dev.mukulx.javaskript;
 
 import dev.mukulx.javaskript.api.JavaSkriptAPI;
+import dev.mukulx.javaskript.api.data.PlayerData;
+import dev.mukulx.javaskript.api.data.PlayerDataStore;
+import dev.mukulx.javaskript.api.dialog.FormViews;
 import dev.mukulx.javaskript.api.gui.GUIManager;
+import dev.mukulx.javaskript.api.sidebar.SidebarManager;
 import dev.mukulx.javaskript.command.DynamicCommandRegistry;
 import dev.mukulx.javaskript.command.JavaSkriptCommand;
 import dev.mukulx.javaskript.dependency.DependencyManager;
@@ -11,6 +15,7 @@ import dev.mukulx.javaskript.script.ScriptManager;
 import dev.mukulx.javaskript.update.UpdateChecker;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.watcher.FileWatcher;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 import org.bstats.bukkit.Metrics;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -19,6 +24,8 @@ public final class JavaSkriptPlugin extends JavaPlugin {
 
   private static JavaSkriptPlugin instance;
   private ScriptManager scriptManager;
+  private PlayerDataStore playerData;
+  private SidebarManager sidebarManager;
   private JavaSkriptAPI api;
   private DynamicCommandRegistry commandRegistry;
   private DynamicPermissionRegistry permissionRegistry;
@@ -81,12 +88,21 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       // Register listener for dynamic GUI inventory packet clicks
       try {
         getServer().getPluginManager().registerEvents(new GUIManager(), this);
+        getServer().getPluginManager().registerEvents(new FormViews(), this);
       } catch (Throwable t) {
         getLogger().warning("Failed to register GUI manager events: " + t.getMessage());
       }
 
       // Core engine lifecycle manager
       this.scriptManager = new ScriptManager(this);
+      getServer().getPluginManager().registerEvents(scriptManager.getAlerts(), this);
+
+      this.playerData = new PlayerDataStore(this);
+      PlayerData.setStore(playerData);
+      getServer().getPluginManager().registerEvents(playerData, this);
+
+      this.sidebarManager = new SidebarManager(this);
+      getServer().getPluginManager().registerEvents(sidebarManager, this);
 
       // Developer API exposed for cross-plugin hooks
       this.api = new JavaSkriptAPI(this);
@@ -171,29 +187,8 @@ public final class JavaSkriptPlugin extends JavaPlugin {
             return true;
           });
 
-      // Boot-time scripts load one tick later so enable finishes fast and never
-      // blocks the server while compiling. Heavy compile work stays off the enable path.
       if (getConfig().getBoolean("scripts.auto-load", true)) {
-        try {
-          dev.mukulx.javaskript.util.ServerUtil.runLaterSync(
-              this,
-              () -> {
-                try {
-                  scriptManager.loadAllScripts();
-                } catch (Throwable t) {
-                  getLogger()
-                      .severe(
-                          "Error occurred during script auto-load (plugin remains running): "
-                              + t.getMessage());
-                }
-              },
-              1L);
-        } catch (Throwable t) {
-          getLogger()
-              .severe(
-                  "Error occurred during script auto-load (plugin remains running): "
-                      + t.getMessage());
-        }
+        autoLoadScripts();
       }
 
       // Asynchronous NIO hot-swapper loop for live script edits
@@ -233,6 +228,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
     // Without this players keep ghost menus they can take items from after reload.
     try {
       dev.mukulx.javaskript.api.gui.GUIManager.closeAll();
+      FormViews.closeAll();
     } catch (Throwable t) {
       debug("Error closing GUIs: " + t.getMessage());
     }
@@ -311,6 +307,16 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       debug("Error shutting down team helper: " + t.getMessage());
     }
 
+    // Save player data after scripts had their last chance to change it
+    try {
+      if (playerData != null) {
+        playerData.shutdown();
+        PlayerData.setStore(null);
+      }
+    } catch (Throwable t) {
+      getLogger().log(Level.SEVERE, "Error saving player data", t);
+    }
+
     // Save shared persistent variables
     try {
       if (variableHelper != null) {
@@ -361,8 +367,38 @@ public final class JavaSkriptPlugin extends JavaPlugin {
     getLogger().info("JavaSkript has been disabled!");
   }
 
+  /** Compile while the server is still starting, and start the scripts on its first tick. */
+  private void autoLoadScripts() {
+    CompletableFuture<Void> compiled = scriptManager.compileAhead(scriptManager.getScriptsFolder());
+    ServerUtil.runLaterSync(
+        this,
+        () -> {
+          if (ServerUtil.isFolia()) {
+            // Other regions are ticking already; waiting would only stall the global one
+            compiled.whenComplete((done, t) -> ServerUtil.runSync(this, this::loadScripts));
+          } else {
+            // Wait, so that every script is running before the first player can join
+            compiled.exceptionally(t -> null).join();
+            loadScripts();
+          }
+        },
+        1L);
+  }
+
+  private void loadScripts() {
+    try {
+      scriptManager.loadAllScripts();
+    } catch (Throwable t) {
+      getLogger().log(Level.SEVERE, "Error while loading scripts", t);
+    }
+  }
+
   public static JavaSkriptPlugin getInstance() {
     return instance;
+  }
+
+  public SidebarManager getSidebarManager() {
+    return sidebarManager;
   }
 
   public ScriptManager getScriptManager() {

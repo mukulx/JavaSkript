@@ -1,9 +1,11 @@
 package dev.mukulx.javaskript.util;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.ScriptInstance;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 
 /**
@@ -17,6 +19,31 @@ import java.util.logging.Level;
 public final class ScriptErrorFormatter {
 
   private ScriptErrorFormatter() {}
+
+  /** Log an error for whichever running script it came from. */
+  public static void log(JavaSkriptPlugin plugin, String context, Throwable throwable) {
+    log(
+        plugin,
+        throwable != null ? findScript(plugin, unwrap(throwable)) : null,
+        context,
+        throwable);
+  }
+
+  private static String findScript(JavaSkriptPlugin plugin, Throwable error) {
+    if (plugin == null || plugin.getScriptManager() == null) {
+      return null;
+    }
+    Map<String, ScriptInstance> scripts = plugin.getScriptManager().getLoadedScripts();
+    for (StackTraceElement frame : error.getStackTrace()) {
+      String type = frame.getClassName().split("\\$", 2)[0];
+      for (Map.Entry<String, ScriptInstance> script : scripts.entrySet()) {
+        if (script.getValue().getScriptClass().getName().equals(type)) {
+          return script.getKey();
+        }
+      }
+    }
+    return null;
+  }
 
   /**
    * Format and log an unhandled script error to console.
@@ -82,6 +109,11 @@ public final class ScriptErrorFormatter {
             || (frameFile != null
                 && frameFile.endsWith(".java")
                 && !className.startsWith("dev.mukulx.javaskript.")
+                && !className.startsWith("java.")
+                && !className.startsWith("jdk.")
+                && !className.startsWith("com.google.")
+                && !className.startsWith("net.kyori.")
+                && !className.startsWith("com.mojang.")
                 && !className.startsWith("org.bukkit.")
                 && !className.startsWith("io.papermc.")
                 && !className.startsWith("net.minecraft."))) {
@@ -166,6 +198,15 @@ public final class ScriptErrorFormatter {
 
     if (plugin != null) {
       plugin.getLogger().severe(sb.toString());
+      if (plugin.getScriptManager() != null) {
+        plugin
+            .getScriptManager()
+            .getAlerts()
+            .crashed(
+                cleanScriptKey,
+                primaryErrorFrame != null ? primaryErrorFrame.getLineNumber() : 0,
+                message != null ? exceptionName + ": " + message : exceptionName);
+      }
     } else {
       System.err.println(sb.toString());
     }

@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api.dialog;
 
+import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.DialogBase.DialogAfterAction;
@@ -11,13 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 /** Base builder for all Paper Dialog types in JavaSkript. */
 public abstract class BaseDialogBuilder<B extends BaseDialogBuilder<B>> {
-
-  private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 
   protected Component title = Component.empty();
   protected Component externalTitle = null;
@@ -33,16 +32,7 @@ public abstract class BaseDialogBuilder<B extends BaseDialogBuilder<B>> {
   }
 
   public static Component parseText(String text) {
-    if (text == null) {
-      return Component.empty();
-    }
-    if (text.contains("<") && text.contains(">")) {
-      try {
-        return MINI_MESSAGE.deserialize(text);
-      } catch (Exception ignored) {
-      }
-    }
-    return Component.text(text);
+    return TextUtil.parse(text);
   }
 
   public B title(Component title) {
@@ -265,6 +255,9 @@ public abstract class BaseDialogBuilder<B extends BaseDialogBuilder<B>> {
   /** Show this dialog directly to an audience or player. */
   public void send(Audience audience) {
     if (audience != null) {
+      if (audience instanceof Player player) {
+        FormViews.replaced(player);
+      }
       audience.showDialog(build());
     }
   }

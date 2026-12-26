@@ -7,6 +7,7 @@ import dev.mukulx.javaskript.api.command.CommandHelper;
 import dev.mukulx.javaskript.api.event.EventHelper;
 import dev.mukulx.javaskript.api.item.ItemHelper;
 import dev.mukulx.javaskript.api.player.PlayerHelper;
+import dev.mukulx.javaskript.api.sidebar.SidebarHelper;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.util.Locale;
@@ -81,6 +82,8 @@ final class ScriptInjector {
               field.set(instance, owner.getCooldowns());
             } else if (EventHelper.class.isAssignableFrom(type)) {
               field.set(instance, owner.getEvents());
+            } else if (SidebarHelper.class.isAssignableFrom(type)) {
+              field.set(instance, owner.getSidebars());
             } else if (PlayerHelper.class.isAssignableFrom(type)) {
               field.set(instance, owner.getPlayers());
             } else if (ChatHelper.class.isAssignableFrom(type)) {

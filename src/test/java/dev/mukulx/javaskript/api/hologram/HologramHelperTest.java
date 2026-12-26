@@ -2,8 +2,12 @@ package dev.mukulx.javaskript.api.hologram;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.mukulx.javaskript.TestPlugin;
@@ -54,5 +58,24 @@ class HologramHelperTest {
         new Hologram(TestPlugin.create(temp.toFile()), new Location(world(false), 0, 0, 0));
 
     assertDoesNotThrow(() -> HologramChunkListener.untrack(hologram));
+  }
+
+  @Test
+  void restoringOnlySpawnsTheLinesThatAreGone(@TempDir Path temp) {
+    HologramLine present = mock(HologramLine.class);
+    HologramLine gone = mock(HologramLine.class);
+    Hologram hologram =
+        new Hologram(TestPlugin.create(temp.toFile()), new Location(world(true), 0, 0, 0))
+            .addLine(present)
+            .addLine(gone)
+            .spawn();
+    clearInvocations(present, gone);
+    when(present.isSpawned()).thenReturn(true);
+
+    hologram.restore();
+
+    verify(present, never()).spawn(any());
+    verify(present, never()).teleport(any());
+    verify(gone).spawn(any());
   }
 }

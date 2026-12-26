@@ -15,7 +15,7 @@ import org.joml.Vector3f;
 /** A floating text line using modern Paper {@link TextDisplay}. */
 public class TextHologramLine implements HologramLine {
 
-  private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
 
   private Component text;
   private Supplier<Component> dynamicSupplier;

@@ -25,11 +25,16 @@ public class LoadSubCommand extends SubCommand {
 
     if (rawTarget.equalsIgnoreCase("all")) {
       sender.sendMessage(Component.text("Loading all scripts...").color(NamedTextColor.YELLOW));
-      plugin.getScriptManager().loadAllScripts();
-      int count = plugin.getScriptManager().getLoadedScripts().size();
-      sender.sendMessage(
-          Component.text("Successfully loaded " + count + " script(s)!")
-              .color(NamedTextColor.GREEN));
+      runBatch(
+          sender,
+          plugin.getScriptManager().getScriptsFolder(),
+          () -> {
+            plugin.getScriptManager().loadAllScripts();
+            int count = plugin.getScriptManager().getLoadedScripts().size();
+            sender.sendMessage(
+                Component.text("Successfully loaded " + count + " script(s)!")
+                    .color(NamedTextColor.GREEN));
+          });
       return;
     }
 
@@ -38,10 +43,16 @@ public class LoadSubCommand extends SubCommand {
       File dir = plugin.getScriptManager().resolveDirectory(rawTarget);
       sender.sendMessage(
           Component.text("Loading folder: " + rawTarget).color(NamedTextColor.YELLOW));
-      int count = plugin.getScriptManager().loadDirectory(dir);
-      sender.sendMessage(
-          Component.text("Successfully loaded " + count + " script(s) from folder: " + rawTarget)
-              .color(NamedTextColor.GREEN));
+      runBatch(
+          sender,
+          dir,
+          () -> {
+            int count = plugin.getScriptManager().loadDirectory(dir);
+            sender.sendMessage(
+                Component.text(
+                        "Successfully loaded " + count + " script(s) from folder: " + rawTarget)
+                    .color(NamedTextColor.GREEN));
+          });
       return;
     }
 

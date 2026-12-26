@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.player;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.util.TextUtil;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,7 +42,7 @@ import org.bukkit.potion.PotionEffectType;
  */
 public class PlayerHelper {
 
-  private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.builder().character('&').hexColors().build();
 

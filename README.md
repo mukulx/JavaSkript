@@ -12,7 +12,9 @@ Unlike traditional scripting languages, JavaSkript compiles your code directly i
 
 JavaSkript requires Paper or Folia to work. You heard it right, Spigot and CraftBukkit do not work.
 
-Java 21 or higher is required.
+Java 21 or higher is required; Minecraft 26.x itself needs Java 25.
+
+Tested on Paper 1.21.11, 26.3 and 26.4.1, and on Folia 1.21.11 and 26.3.
 
 ## Downloads
 
@@ -56,7 +58,7 @@ JavaSkript uses Gradle for compilation. Use your command prompt of preference an
 gradlew.bat clean build shadowJar # on Windows
 ```
 
-The compiled jar will be located in `build/libs/JavaSkript-2.1.1.jar`.
+The compiled jar will be located in `build/libs/JavaSkript-2.2.0.jar`.
 
 ## Maven Repository
 
@@ -72,7 +74,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'com.github.mukulx:JavaSkript:2.1.1'
+    compileOnly 'com.github.mukulx:JavaSkript:2.2.0'
 }
 ```
 
@@ -84,7 +86,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.mukulx:JavaSkript:2.1.1")
+    compileOnly("com.github.mukulx:JavaSkript:2.2.0")
 }
 ```
 
@@ -101,7 +103,7 @@ dependencies {
     <dependency>
         <groupId>com.github.mukulx</groupId>
         <artifactId>JavaSkript</artifactId>
-        <version>2.1.1</version>
+        <version>2.2.0</version>
         <scope>provided</scope>
     </dependency>
 </dependencies>

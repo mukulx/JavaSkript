@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api;
 
 import dev.mukulx.javaskript.util.ServerUtil;
+import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.time.Duration;
 import java.util.*;
@@ -29,7 +30,7 @@ public class ActionBarHelper {
 
   public ActionBarHelper(Plugin plugin) {
     this.plugin = plugin;
-    this.miniMessage = MiniMessage.miniMessage();
+    this.miniMessage = TextUtil.miniMessage();
     this.activeTasks = new ConcurrentHashMap<>();
   }
 

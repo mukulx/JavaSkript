@@ -14,26 +14,19 @@ Get JavaSkript running in 5 minutes.
 Create `plugins/JavaSkript/scripts/Welcome.java`:
 
 ```java
-import org.bukkit.event.*;
-import org.bukkit.event.player.PlayerJoinEvent;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
-import dev.mukulx.javaskript.script.FoliaSupport;
-
 @FoliaSupport
-public class Welcome implements Listener {
-    
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
-        var player = event.getPlayer();
-        player.sendMessage(
-            Component.text("Welcome!").color(NamedTextColor.GOLD)
-        );
+public class Welcome extends Script {
+
+    public void onEnable() {
+        on(PlayerJoinEvent.class, e -> send(e.getPlayer(), "<gold>Welcome!"));
+        command("hello", player -> send(player, "<aqua>Hi " + player.getName()));
     }
 }
 ```
 
-Save the file. It loads automatically. Done.
+Save the file. It loads automatically, common imports included. If something is wrong, you see the error with its line in chat.
+
+[Short Scripts](API.md#short-scripts-script--automatic-imports) lists everything `Script` can do. The classic style below works just as well.
 
 ## Create a Command
 
@@ -73,9 +66,6 @@ Command `/fly` is now registered. No plugin.yml needed.
 APIs are auto-injected:
 
 ```java
-import dev.mukulx.javaskript.api.*;
-import dev.mukulx.javaskript.script.FoliaSupport;
-
 @FoliaSupport
 public class MyScript implements Listener {
     

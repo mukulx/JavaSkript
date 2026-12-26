@@ -2,6 +2,26 @@
 
 All notable changes to JavaSkript are documented in GitHub Releases.
 
+## [2.2.0] - 2026-12-26
+
+### Added
+- **Script base class:** extend `Script` for one-line commands, events, tasks and messages
+- **Auto imports:** common classes no longer need an `import`
+- **Menu API:** `Menu` with pages, live items and back buttons
+- **Form API:** `Form` dialogs with icons, inputs, pages and input checks
+- **PlayerData API:** `PlayerData.of(player).add("kills", 1)`, saved automatically, with rankings
+- **Sidebar API:** per-player sidebars with `SidebarHelper`, on Folia too
+- **Icons in text:** `<icon:diamond>` and `<icon:head:Name>`, no resource pack needed
+- **NPCs:** conversations, walking, patrols, click commands and per-player visibility
+- **Holograms:** `Hologram.onSpawn` to configure display entities
+- **Script errors in chat** for players with `javaskript.admin`
+
+### Fixed
+- Pressing Esc no longer submits a dialog
+- NPCs come back and stay clickable after their chunk unloads
+- Scripts with advancements can be reloaded
+- Holograms and NPCs are removed properly on Folia
+
 ## [2.1.1] - 2026-12-25
 
 ### Performance

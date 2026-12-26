@@ -1,0 +1,246 @@
+package dev.mukulx.javaskript.script.compiler;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import java.util.zip.ZipFile;
+
+/**
+ * Works out the imports a script left out. Only names the script itself does not explain are
+ * imported, so a script that compiled without this still means the same.
+ */
+final class AutoImports {
+
+  // The first package that has a name wins, e.g. java.util.List and org.bukkit.entity.Item.
+  // A trailing .** includes the packages below it.
+  private static final List<String> PACKAGES =
+      List.of(
+          "dev.mukulx.javaskript.api",
+          "dev.mukulx.javaskript.api.gui",
+          "dev.mukulx.javaskript.api.data",
+          "dev.mukulx.javaskript.api.sidebar",
+          "dev.mukulx.javaskript.script",
+          "dev.mukulx.javaskript",
+          "java.util",
+          "java.util.function",
+          "java.util.concurrent",
+          "java.util.stream",
+          "java.time",
+          "java.io",
+          "java.nio.file",
+          "org.bukkit",
+          "org.bukkit.entity",
+          "org.bukkit.inventory",
+          "org.bukkit.inventory.meta",
+          "org.bukkit.event",
+          "org.bukkit.event.**",
+          "io.papermc.paper.event.**",
+          "com.destroystokyo.paper.event.**",
+          "org.bukkit.block",
+          "org.bukkit.block.data",
+          "org.bukkit.command",
+          "org.bukkit.enchantments",
+          "org.bukkit.potion",
+          "org.bukkit.attribute",
+          "org.bukkit.persistence",
+          "org.bukkit.util",
+          "org.bukkit.permissions",
+          "org.bukkit.plugin",
+          "net.kyori.adventure.text",
+          "net.kyori.adventure.text.format",
+          "net.kyori.adventure.text.event",
+          "net.kyori.adventure.text.minimessage",
+          "net.kyori.adventure.title",
+          "net.kyori.adventure.bossbar",
+          "dev.mukulx.javaskript.api.**",
+          "dev.mukulx.javaskript.event");
+
+  private static final Pattern PACKAGE = Pattern.compile("\\A\\s*package\\s+[\\w.\\s]+;");
+  private static final Pattern IMPORT =
+      Pattern.compile("\\bimport\\s+(static\\s+)?([\\w.]+?)(\\s*\\.\\s*\\*)?\\s*;");
+  private static final Pattern DECLARED =
+      Pattern.compile("\\b(?:class|interface|enum|record)\\s+(\\w+)");
+  private static final Pattern NAME = Pattern.compile("(?<![\\w.$])[A-Z]\\w*");
+
+  private final String classpath;
+  private final Map<String, String> known;
+
+  AutoImports(String classpath) throws IOException {
+    this.classpath = classpath;
+    this.known = index(classpath);
+  }
+
+  /**
+   * The imports to add to a script, written on one line.
+   *
+   * @param code the script with comments and literals blanked
+   */
+  String missing(String code, List<File> dependencies) throws IOException {
+    Set<String> explained = new HashSet<>();
+    List<String> wildcards = new ArrayList<>();
+    Matcher imports = IMPORT.matcher(code);
+    while (imports.find()) {
+      String name = imports.group(2);
+      if (imports.group(3) != null) {
+        wildcards.add(name);
+      } else {
+        explained.add(name.substring(name.lastIndexOf('.') + 1));
+      }
+    }
+    Matcher declared = DECLARED.matcher(code);
+    while (declared.find()) {
+      explained.add(declared.group(1));
+    }
+
+    Set<String> wanted = new TreeSet<>();
+    Matcher names = NAME.matcher(IMPORT.matcher(code).replaceAll(" "));
+    while (names.find()) {
+      String name = names.group();
+      if (known.containsKey(name) && !explained.contains(name)) {
+        wanted.add(name);
+      }
+    }
+    if (!wanted.isEmpty() && !wildcards.isEmpty()) {
+      removeCovered(wanted, wildcards, dependencies);
+    }
+
+    StringBuilder text = new StringBuilder();
+    for (String name : wanted) {
+      text.append("import ").append(known.get(name)).append("; ");
+    }
+    return text.toString();
+  }
+
+  /** Where the imports go: on the first line, so that no line of the script moves. */
+  static int position(String source, String code) {
+    Matcher declaration = PACKAGE.matcher(code);
+    if (declaration.find()) {
+      return declaration.end();
+    }
+    return source.startsWith("\uFEFF") ? 1 : 0;
+  }
+
+  /** Drop the names a wildcard import of the script already provides. */
+  private void removeCovered(Set<String> names, List<String> wildcards, List<File> dependencies)
+      throws IOException {
+    try (URLClassLoader classes =
+        new URLClassLoader(urls(dependencies), ClassLoader.getPlatformClassLoader())) {
+      names.removeIf(
+          name -> {
+            for (String wildcard : wildcards) {
+              String path = wildcard.replace('.', '/');
+              // The second form is a nested type: import foo.Outer.*
+              if (classes.getResource(path + '/' + name + ".class") != null
+                  || classes.getResource(path + '$' + name + ".class") != null) {
+                return true;
+              }
+            }
+            return false;
+          });
+    }
+  }
+
+  private URL[] urls(List<File> dependencies) throws MalformedURLException {
+    List<URL> urls = new ArrayList<>();
+    for (File file : files(classpath)) {
+      urls.add(file.toURI().toURL());
+    }
+    if (dependencies != null) {
+      for (File file : dependencies) {
+        urls.add(file.toURI().toURL());
+      }
+    }
+    return urls.toArray(URL[]::new);
+  }
+
+  private static List<File> files(String classpath) {
+    List<File> files = new ArrayList<>();
+    for (String entry : classpath.split(Pattern.quote(File.pathSeparator))) {
+      File file = new File(entry);
+      if (!entry.isEmpty() && file.exists()) {
+        files.add(file);
+      }
+    }
+    return files;
+  }
+
+  private static Map<String, String> index(String classpath) throws IOException {
+    Map<String, Set<String>> byPackage = new HashMap<>();
+    Consumer<String> add =
+        path -> {
+          int slash = path.lastIndexOf('/');
+          if (slash > 0 && path.endsWith(".class") && path.indexOf('$') < 0) {
+            byPackage
+                .computeIfAbsent(
+                    path.substring(0, slash).replace('/', '.'), key -> new LinkedHashSet<>())
+                .add(path.substring(slash + 1, path.length() - 6));
+          }
+        };
+
+    Path java = FileSystems.getFileSystem(URI.create("jrt:/")).getPath("modules", "java.base");
+    for (String name : PACKAGES) {
+      Path folder = java.resolve(name.replace('.', '/'));
+      if (name.startsWith("java.") && Files.isDirectory(folder)) {
+        try (Stream<Path> files = Files.list(folder)) {
+          files.forEach(file -> add.accept(java.relativize(file).toString()));
+        }
+      }
+    }
+    for (File file : files(classpath)) {
+      if (file.isDirectory()) {
+        Path root = file.toPath();
+        try (Stream<Path> files = Files.walk(root)) {
+          files.forEach(
+              each ->
+                  add.accept(root.relativize(each).toString().replace(File.separatorChar, '/')));
+        }
+      } else {
+        try (ZipFile jar = new ZipFile(file)) {
+          jar.stream().forEach(entry -> add.accept(entry.getName()));
+        }
+      }
+    }
+
+    Map<String, String> known = new HashMap<>();
+    for (String name : PACKAGES) {
+      if (!name.endsWith(".**")) {
+        byPackage.getOrDefault(name, Set.of()).forEach(add(known, name));
+        continue;
+      }
+      String parent = name.substring(0, name.length() - 2);
+      for (String each : new TreeSet<>(byPackage.keySet())) {
+        if (each.startsWith(parent)) {
+          byPackage.get(each).forEach(add(known, each));
+        }
+      }
+    }
+    known.keySet().removeIf(AutoImports::isInJavaLang);
+    return Map.copyOf(known);
+  }
+
+  private static Consumer<String> add(Map<String, String> known, String packageName) {
+    return type -> known.putIfAbsent(type, packageName + '.' + type);
+  }
+
+  private static boolean isInJavaLang(String type) {
+    return Object.class.getResource(type + ".class") != null;
+  }
+}

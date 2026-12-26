@@ -4,6 +4,12 @@ Complete reference for all JavaSkript APIs available to scripts.
 
 ## Table of Contents
 
+- [Short Scripts & Automatic Imports](#short-scripts-script--automatic-imports)
+- [PlayerData (Saved Values & Rankings)](#playerdata)
+- [Sidebar](#sidebar)
+- [Icons in Text](#icons)
+- [Form (Dialogs)](#form)
+
 1. [ScriptScheduler & Tasks](#scriptscheduler)
 2. [ScriptConfig & Storage](#scriptconfig)
 3. [DatabaseHelper (SQLite)](#databasehelper)
@@ -32,6 +38,175 @@ Complete reference for all JavaSkript APIs available to scripts.
 26. [MannequinHelper & Mannequins (Paper 1.21.11+ NPCs & Statues)](#mannequinhelper--mannequins-paper-12111-npcs--statues)
 27. [AdvancementHelper & Advancements (Paper 1.21.11+ Toasts & Custom Advancements)](#advancementhelper--advancements-paper-12111-toasts--custom-advancements)
 28. [ResourcePackHelper & ResourcePacks (Custom Textures, Models & Sounds)](#resourcepackhelper--resourcepacks-custom-textures-models--sounds)
+
+---
+
+## Short Scripts: `Script` & Automatic Imports
+
+Scripts do not need `import` lines for Bukkit, Paper events, Adventure text, common Java classes (`List`, `Map`, `UUID`, `Duration`, ...) and everything from JavaSkript. Write the imports you want; they always win over the automatic ones. Classes from other plugins and from dependencies still need an import.
+
+Extending `Script` gives you everything else in one line each. It is optional, and all of it is cleaned up when the script unloads:
+
+```java
+@FoliaSupport
+public class Hello extends Script {
+
+  public void onEnable() {
+    command("hello", player -> send(player, "<gold>Hi " + player.getName()));
+    command("pay", (player, args) -> send(player, "You typed " + args.length + " words"));
+
+    on(PlayerJoinEvent.class, e -> data(e.getPlayer()).add("joins", 1));
+
+    every(20 * 60, () -> broadcast("<gray>Another minute has passed"));
+  }
+}
+```
+
+| Method | What it does |
+|--------|--------------|
+| `command(name, player -> ...)` | A command for players; `(player, args) -> ...` to read arguments |
+| `on(Event.class, e -> ...)` | Listen to an event |
+| `every(ticks, ...)`, `later(ticks, ...)` | Repeat or delay; 20 ticks are one second |
+| `later(entity, ticks, ...)` | Delay something that changes a player or entity (needed on Folia) |
+| `async(...)` | Slow work in the background |
+| `send(player, text)`, `broadcast(text)` | Messages with MiniMessage or `&` colors |
+| `ask(player, question, text -> ...)` | Ask for text in a window |
+| `confirm(player, question, () -> ...)` | Ask yes or no in a window |
+| `menu(title)`, `item(material, text)` | [Menus](#menu) |
+| `form(title)` | [Dialog](#form) with icons, inputs and buttons |
+| `sidebar(title, player -> lines)` | [Sidebar](#sidebar) for everyone |
+| `data(player)`, `top(key, amount)` | [Saved player data](#playerdata) |
+
+The helpers `scheduler`, `config`, `commands`, `events`, `cooldowns`, `chat`, `dialogs`, `sidebars`, `holograms`, `mannequins`, `bossBars`, `actionBars` and `economy` are ready to use as well. They work from `onEnable` on, not in constructors or field initializers.
+
+See `ShopExample.java` for a shop, a sidebar with a ranking and a player list in one short script.
+
+---
+
+## PlayerData
+
+Values for each player, shared by all scripts and saved automatically:
+
+```java
+PlayerData data = PlayerData.of(player);   // or data(player) in a Script; also works offline
+
+data.add("kills", 1);                      // Numbers start at 0
+data.set("rank", "Knight");                // Text, numbers and booleans
+data.getInt("kills");
+data.getString("rank", "None");
+
+if (data.take("coins", 100)) {             // Only if the player has that much
+  // paid
+}
+
+for (PlayerData.Top best : PlayerData.top("kills", 10)) {
+  // best.place(), best.name(), best.text()
+}
+```
+
+- All scripts see the same values. Use a prefix such as `arena.kills` for keys that should not mix.
+- Safe from any thread. Changes are written within about a second and when the server stops.
+- `top` is up to a few seconds old, so a sidebar can read it all the time.
+- Stored in `plugins/JavaSkript/data/players.db`.
+
+---
+
+## Sidebar
+
+Text on the right side of the screen, different for each player and updated once a second. Works on Folia, and leaves scoreboards of other plugins alone:
+
+```java
+private SidebarHelper sidebars; // Automatically injected
+
+sidebars.create("<gold>My Server", player -> List.of(
+    "",
+    "<gray>Kills: <red>" + PlayerData.of(player).getInt("kills"),
+    "<gray>Online: <green>" + Bukkit.getOnlinePlayers().size()
+)).showAll();
+```
+
+- `showAll()` - Show it to everyone, including players who join later
+- `show(player)`, `hide(player)`, `toggle(player)`, `hideAll()`
+- `every(ticks)` - Update more or less often
+- `update()`, `update(player)` - Update now
+- `title(text)`, `lines(...)` - Change the text; both also accept a function of the player
+- `remove()` - Remove it for good
+
+A player sees the sidebar that was shown last. When it is hidden, the one before returns, so an arena can show its own for a while. The client shows up to 15 lines.
+
+---
+
+## Icons
+
+Small pictures inside text, without a resource pack. They work wherever text is written: chat, dialogs, menus, sidebars, holograms, titles, boss bars and item names.
+
+```java
+send(player, "<icon:diamond> <aqua>You found a diamond");
+send(player, "<icon:head:" + player.getName() + "> joined");
+```
+
+| Tag | Shows |
+|-----|-------|
+| `<icon:diamond_sword>` | An item or block, by its Minecraft name |
+| `<icon:zombie>` | A mob, as its spawn egg |
+| `<icon:speed>` | A potion effect |
+| `<icon:head:Steve>` | The face of a player |
+| `<icon:heart>` | A symbol: `heart`, `half_heart`, `golden_heart`, `hardcore_heart`, `food`, `armor`, `bubble`, `check`, `cross`, `info`, `warning`, `search`, `link`, `music`, `news`, `language`, `invite`, `locked`, `unlocked`, `up`, `down`, `ping`, `ping_1` to `ping_5` |
+
+- In Java: `Icon.of(Material.DIAMOND)`, `Icon.of(player)`, `Icon.of("heart")`, `Icon.head("Steve")` return a `Component`.
+- A tag with an unknown name stays visible as written, so a typo is easy to see.
+- Chests, shields, beds, banners and mob heads have no flat picture in the game and show a similar one. `Form.item` and menus show the real item.
+- `<sprite:atlas:path>` from MiniMessage shows any other texture, also from your own resource pack. The game paints it in the color of the text around it, so write `<white><sprite:...></white>`.
+
+---
+
+## Form
+
+A dialog in a few lines. `Form.of(title)`, or `form(title)` in a `Script`:
+
+```java
+form("<icon:comparator> <gold>Settings")
+    .text("<gray>Changes are saved at once")
+    .textField("nick", "Nickname", player.getName(), 16)
+    .toggle("pvp", "PvP", true)
+    .slider("volume", "Volume", 0, 100, 50, 5)
+    .choice("team", "Team", "Red", "Blue")
+    .button(Material.LIME_DYE, "<green>Save\nShown when the mouse is over it", (p, answers) -> {
+      if (answers.text("nick").length() < 3) {
+        answers.retry("<red>The nickname is too short");   // Keeps what was typed
+        return;
+      }
+      data(p).set("volume", answers.whole("volume"));
+    })
+    .back(p -> openHub(p))
+    .open(player);
+```
+
+**Content**
+- `text(text)`, `text(player -> text)` - Lines of text
+- `item(material or item, text)` - The real item with text beside it
+
+**Inputs** - Read them with `answers.text(key)`, `bool(key)`, `number(key)` or `whole(key)`
+- `textField(key, label, start, maxLength)`, `textArea(...)` for several lines
+- `toggle(key, label, start)`, `slider(key, label, min, max, start, step)`
+- `choice(key, label, options...)`, or a map of names and the text shown for them
+
+Values are checked on the server: a slider is within its range, a choice is one of the options and text is not too long.
+
+**Buttons**
+- `button(text, player -> ...)` or `(player, answers) -> ...`
+- `button(icon, text, ...)` - With a picture: a material, item, player or icon name
+- `list(elements, element -> text, (player, element) -> ...)` - One button each, twelve to a page. Add `element -> icon` after the elements for pictures
+- `command(text, command)`, `link(text, url)`, `copy(text, value)`
+
+**Behavior**
+- A button closes the form unless it opens another window. `keepOpen()` shows it again instead.
+- `back(form)` or `back(player -> ...)` - The last button and Esc go back. `onClose(player -> ...)` runs when the player leaves.
+- `closeText(text)`, `columns(n)`, `buttonWidth(n)`, `noEscape()`
+- Forms close when their script unloads.
+- To open a dialog of another plugin from a button, call `dialogs.close(player)` first; otherwise the form would close it.
+
+See `FormExample.java` for a hub with several forms.
 
 ---
 
@@ -362,7 +537,45 @@ if (!database.tableExists("players")) {
 
 ## GUI Builder
 
-Create interactive inventory GUIs easily.
+### `Menu`
+
+The short way to make a menu. It finds its own size, adds pages when a list is too long, protects its items, and every player gets their own view:
+
+```java
+Menu shop = Menu.of("<gold>Shop")
+    .border(Material.GRAY_STAINED_GLASS_PANE)
+    .add(Material.DIAMOND, "<aqua>Diamond\n<gray>100 coins", player -> buy(player))
+    .live(4, player -> Menu.icon(Material.SUNFLOWER, "Coins: " + PlayerData.of(player).getInt("coins")));
+
+shop.open(player);
+
+Menu.of("<gold>Players", 6)
+    .list(Bukkit.getOnlinePlayers(),
+        target -> ItemBuilder.skull(target).name(target.getName()),
+        (viewer, target) -> viewer.teleportAsync(target.getLocation()))
+    .refresh(20)
+    .back(shop)
+    .open(player);
+```
+
+In item text, the lines after the first are the lore. An icon can be an `ItemStack`, an `ItemBuilder` or a `Material`.
+
+- `Menu.of(title)` - As large as needed; `Menu.of(title, rows)` for at least that many rows
+- `add(...)` - An item in the next free slot
+- `item(slot, ...)` - An item in a fixed slot
+- `live(slot, player -> icon, click)` - An item made for each player, updated after every click and refresh
+- `list(elements, icon, click)` - One item for each element, with pages if needed
+- `border(material)`, `fill(material)` - Decoration
+- `refresh(ticks)` - Update live items and lists while the menu is open
+- `back(menu)` - An arrow to another menu
+- `onClose(player -> ...)` - When the player closes it
+- `open(player)` - From any thread
+
+To tell left and right clicks apart, use `item(slot, icon, (player, click) -> ...)`.
+
+### `GUI`
+
+The classic way, with full control over every slot and the click event.
 
 ### GUI Sizes
 
@@ -1152,6 +1365,15 @@ scripts:
   auto-load: true
 ```
 
+### Errors in Chat
+
+```yaml
+scripts:
+  error-alerts: true
+```
+
+Players with `javaskript.admin` see script errors in chat with the file and line: compile errors when a script is saved or when they join, and errors of running scripts at most once a minute each. Hover for the code, click to copy.
+
 ### Dependency Settings
 
 ```yaml
@@ -1558,7 +1780,7 @@ import com.zaxxer.hikari.HikariDataSource;
 
 ## DialogHelper
 
-Modern Paper Dialog API for creating minimal native Minecraft dialogs.
+The full Paper Dialog API with builders. [Form](#form) is shorter for most dialogs.
 
 ### Auto-Injection
 ```java
@@ -2958,7 +3180,59 @@ mannequin.onInteract((player, target, hand) -> {
 });
 ```
 
-### 8. Querying & Lifecycle Management
+### 8. Conversations
+
+`talk` says one line after another when the NPC is clicked. Clicking again skips to the next line. `Conversation` adds answers the player clicks in chat:
+```java
+npc.talk("Hello!", "Nice weather today.");
+
+npc.talk(
+    Conversation.say("Hello!", "Do you need a quest?")
+        .answer("Yes", (player, m) -> startQuest(player))
+        .answer("What kind?", Conversation.say("Ten zombies. Come back when you are ready."))
+        .answer("No"));
+```
+Every player has their own conversation. It ends when they walk more than 10 blocks away or do not answer for a minute.
+
+### 9. Commands & Click Cooldown
+
+```java
+npc.command("shop open");                       // Run by the player who clicks
+npc.consoleCommand("give {player} diamond 1");  // Run by the console
+npc.clickCooldown(2);                           // Seconds between right-clicks, per player
+```
+
+### 10. Looking & Walking
+
+```java
+npc.lookAtPlayers(8);          // Face the nearest player within 8 blocks
+npc.walkSpeed(2.5);            // Blocks per second
+npc.walk(point1, point2);      // Patrol between points; stops while players are near or talking
+npc.walkTo(point, m -> m.talk("Here we are!")); // Walk once, then run an action
+npc.stopWalking();
+```
+Mannequins walk in straight lines and step up or down blocks, but do not find a way around walls. Add a point at every corner. A patrol only waits for nearby players if `lookAtPlayers` is on.
+
+### 11. Text Above the Name
+
+```java
+npc.hologram("<gold>SHOP", "<gray>Open 24/7");
+npc.getHologram().backgroundColor(Color.BLACK); // Further styling
+npc.hologram();                                 // Remove it
+```
+
+### 12. Per-Player Visibility
+
+```java
+npc.visibleTo(player);   // Only visible to this player; call again to add more
+npc.hideFrom(player);
+npc.visibleToAll();
+```
+Players keep what they can see when they rejoin.
+
+### 13. Querying & Lifecycle Management
+
+NPCs come back when their chunk loads again. On Folia, create and change an NPC on the thread that owns its location, for example from an event at that place or with `Bukkit.getRegionScheduler()`; `remove()` works from anywhere.
 
 All mannequins spawned by a script are tracked and automatically removed when the script unloads or reloads:
 ```java

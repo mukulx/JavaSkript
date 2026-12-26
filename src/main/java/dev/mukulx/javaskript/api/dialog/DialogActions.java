@@ -1,5 +1,8 @@
 package dev.mukulx.javaskript.api.dialog;
 
+import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.util.ScriptErrorFormatter;
+import dev.mukulx.javaskript.util.ServerUtil;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.action.DialogActionCallback;
 import java.time.Duration;
@@ -50,7 +53,7 @@ public final class DialogActions {
     return custom(
         (view, audience) -> {
           if (audience instanceof Player player && callback != null) {
-            callback.accept(view, player);
+            run(player, () -> callback.accept(view, player));
           }
         });
   }
@@ -60,7 +63,7 @@ public final class DialogActions {
     return custom(
         (view, audience) -> {
           if (audience instanceof Player player && action != null) {
-            action.accept(player);
+            run(player, () -> action.accept(player));
           }
         });
   }
@@ -84,6 +87,21 @@ public final class DialogActions {
   /** Custom click identified by {@code Key} with extra NBT. */
   public static DialogAction identifier(Key id, BinaryTagHolder additions) {
     return DialogAction.customClick(id, additions);
+  }
+
+  /** Run a handler on the thread of the player and report its errors. */
+  private static void run(Player player, Runnable handler) {
+    JavaSkriptPlugin plugin = JavaSkriptPlugin.getInstance();
+    ServerUtil.runNowForPlayer(
+        plugin,
+        player,
+        () -> {
+          try {
+            handler.run();
+          } catch (Throwable t) {
+            ScriptErrorFormatter.log(plugin, "a dialog button", t);
+          }
+        });
   }
 
   private static ClickCallback.Options defaultOptions(int uses) {

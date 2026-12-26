@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.command.sub;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.ScriptManager;
 import java.io.File;
 import java.util.*;
 import net.kyori.adventure.text.Component;
@@ -35,27 +36,33 @@ public class ReloadSubCommand extends SubCommand {
       // Reload all scripts
       sender.sendMessage(Component.text("Reloading all scripts...").color(NamedTextColor.YELLOW));
 
-      try {
-        plugin.getScriptManager().reloadAllScripts();
-        int count = plugin.getScriptManager().getLoadedScripts().size();
-        sender.sendMessage(
-            Component.text("Successfully reloaded " + count + " script(s)!")
-                .color(NamedTextColor.GREEN));
-      } catch (Exception e) {
-        sender.sendMessage(
-            Component.text("Error reloading scripts: " + e.getMessage()).color(NamedTextColor.RED));
-        plugin.getLogger().severe("Error reloading scripts: " + e.getMessage());
-      }
+      ScriptManager scripts = plugin.getScriptManager();
+      runBatch(
+          sender,
+          scripts.getScriptsFolder(),
+          () -> {
+            scripts.reloadAllScripts();
+            int count = scripts.getLoadedScripts().size();
+            sender.sendMessage(
+                Component.text("Successfully reloaded " + count + " script(s)!")
+                    .color(NamedTextColor.GREEN));
+          });
     } else {
       // Check if target is a directory
       if (plugin.getScriptManager().isDirectory(rawTarget)) {
         File dir = plugin.getScriptManager().resolveDirectory(rawTarget);
         sender.sendMessage(
             Component.text("Reloading folder: " + rawTarget).color(NamedTextColor.YELLOW));
-        int count = plugin.getScriptManager().reloadDirectory(dir);
-        sender.sendMessage(
-            Component.text("Successfully reloaded " + count + " script(s) in folder: " + rawTarget)
-                .color(NamedTextColor.GREEN));
+        runBatch(
+            sender,
+            dir,
+            () -> {
+              int count = plugin.getScriptManager().reloadDirectory(dir);
+              sender.sendMessage(
+                  Component.text(
+                          "Successfully reloaded " + count + " script(s) in folder: " + rawTarget)
+                      .color(NamedTextColor.GREEN));
+            });
         return;
       }
 

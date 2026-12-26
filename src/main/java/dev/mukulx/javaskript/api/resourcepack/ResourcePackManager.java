@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.api.resourcepack;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
+import dev.mukulx.javaskript.util.TextUtil;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -21,7 +22,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -350,7 +350,7 @@ public final class ResourcePackManager implements Listener {
     ResourcePackRequest.Builder builder =
         ResourcePackRequest.resourcePackRequest().packs(infos).required(required).replace(false);
     if (!settings.prompt().isBlank()) {
-      builder.prompt(MiniMessage.miniMessage().deserialize(settings.prompt()));
+      builder.prompt(TextUtil.miniMessage().deserialize(settings.prompt()));
     }
     return builder.build();
   }

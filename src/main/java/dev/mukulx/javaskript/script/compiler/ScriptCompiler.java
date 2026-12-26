@@ -14,6 +14,8 @@ public class ScriptCompiler {
 
   private final JavaSkriptPlugin plugin;
   private final File tempDir;
+  private AutoImports autoImports;
+  private String autoImportsClasspath;
 
   public ScriptCompiler(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -137,14 +139,18 @@ public class ScriptCompiler {
 
       // Write source file
       sourceFile = new File(scriptTempDir, mainClassName + ".java");
-      Files.writeString(sourceFile.toPath(), sourceCode, StandardCharsets.UTF_8);
+      String classpath = buildClasspath(dependencyFiles);
+      String code = SourceScanner.code(sourceCode);
+      String imports = missingImports(scriptName, code, dependencyFiles);
+      int importsAt = AutoImports.position(sourceCode, code);
+      Files.writeString(
+          sourceFile.toPath(),
+          new StringBuilder(sourceCode).insert(importsAt, imports),
+          StandardCharsets.UTF_8);
 
       // Prepare compiler arguments
       StringWriter errorWriter = new StringWriter();
       PrintWriter errorPrintWriter = new PrintWriter(errorWriter);
-
-      // Get classpath with dependencies
-      String classpath = buildClasspath(dependencyFiles);
 
       String[] args = {
         "-21",
@@ -167,7 +173,9 @@ public class ScriptCompiler {
           BatchCompiler.compile(args, new PrintWriter(System.out), errorPrintWriter, null);
 
       if (!success) {
-        List<CompileError> errors = CompileDiagnostics.parse(errorWriter.toString());
+        List<CompileError> errors =
+            CompileDiagnostics.withoutImports(
+                CompileDiagnostics.parse(errorWriter.toString()), imports);
         if (!report) {
           return CompileResult.failure(errors);
         }
@@ -233,6 +241,24 @@ public class ScriptCompiler {
     return allClasses.get(mainClassName);
   }
 
+  private String missingImports(String scriptName, String code, List<File> dependencyFiles) {
+    try {
+      return autoImports().missing(code, dependencyFiles);
+    } catch (IOException e) {
+      plugin.getLogger().log(Level.WARNING, "No automatic imports for " + scriptName, e);
+      return "";
+    }
+  }
+
+  private synchronized AutoImports autoImports() throws IOException {
+    String classpath = getBaseClasspath();
+    if (autoImports == null || !classpath.equals(autoImportsClasspath)) {
+      autoImports = new AutoImports(classpath);
+      autoImportsClasspath = classpath;
+    }
+    return autoImports;
+  }
+
   public String getClassName(String scriptName) {
     String name = scriptName;
     if (name.contains("/")) {
@@ -290,7 +316,7 @@ public class ScriptCompiler {
         Class<?> examinableClass = Class.forName("net.kyori.examination.Examinable");
         addToClasspath(entries, examinableClass);
       } catch (ClassNotFoundException e) {
-        plugin.getLogger().warning("Adventure Examination API not found in classpath");
+        // Adventure 5 (Minecraft 26.x) no longer depends on it
       }
 
       // Add Adventure MiniMessage

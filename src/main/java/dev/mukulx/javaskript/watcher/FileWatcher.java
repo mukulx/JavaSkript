@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.watcher;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.script.ScriptInstance;
+import dev.mukulx.javaskript.script.ScriptManager;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
@@ -284,6 +285,7 @@ public class FileWatcher implements Runnable {
   private void handleFileEventOnServerThread(File file, String scriptKey) {
     try {
       if (!file.exists()) {
+        plugin.getScriptManager().getAlerts().forget(scriptKey);
         ScriptInstance running = plugin.getScriptManager().getScript(scriptKey);
         if (running == null || running.getScriptFile().exists()) {
           // Nothing was running from it, e.g. "-Shop.java" was deleted next to an active
@@ -314,7 +316,9 @@ public class FileWatcher implements Runnable {
    * compiles.
    */
   private void reloadInBackground(File file) {
-    plugin.getScriptManager().loadScriptAsync(file, result -> {});
+    ScriptManager scripts = plugin.getScriptManager();
+    String scriptKey = scripts.getScriptKey(file);
+    scripts.loadScriptAsync(file, result -> scripts.getAlerts().hotReloaded(scriptKey, result));
   }
 
   public boolean isRunning() {

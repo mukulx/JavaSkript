@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.message;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.util.TextUtil;
 import java.io.File;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
@@ -28,7 +29,7 @@ public class MessageManager {
   public MessageManager(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
     this.messagesFile = new File(plugin.getDataFolder(), "messages.yml");
-    this.miniMessage = MiniMessage.miniMessage();
+    this.miniMessage = TextUtil.miniMessage();
     load();
   }
 

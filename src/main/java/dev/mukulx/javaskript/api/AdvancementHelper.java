@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.api.advancement.AdvancementRemover;
 import dev.mukulx.javaskript.api.advancement.CustomAdvancement;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
@@ -124,7 +125,7 @@ public class AdvancementHelper {
     String json = custom.toJson();
 
     try {
-      Bukkit.getUnsafe().removeAdvancement(key);
+      AdvancementRemover.remove(key);
     } catch (Throwable ignored) {
     }
 
@@ -149,7 +150,7 @@ public class AdvancementHelper {
     registeredAdvancements.remove(key);
     boolean removed = false;
     try {
-      removed = Bukkit.getUnsafe().removeAdvancement(key);
+      removed = AdvancementRemover.remove(key);
       Bukkit.updateResources();
     } catch (Throwable ignored) {
     }
@@ -173,7 +174,7 @@ public class AdvancementHelper {
     // Clean up temporary toast advancements
     for (NamespacedKey key : new ArrayList<>(pendingToasts)) {
       try {
-        Bukkit.getUnsafe().removeAdvancement(key);
+        AdvancementRemover.remove(key);
       } catch (Throwable ignored) {
       }
     }
@@ -198,7 +199,7 @@ public class AdvancementHelper {
     // Remove advancements from server registry
     for (NamespacedKey key : new ArrayList<>(registeredAdvancements)) {
       try {
-        Bukkit.getUnsafe().removeAdvancement(key);
+        AdvancementRemover.remove(key);
       } catch (Throwable t) {
         plugin.getLogger().warning("Failed to remove advancement " + key + ": " + t.getMessage());
       }
@@ -332,7 +333,7 @@ public class AdvancementHelper {
           } catch (Throwable ignored) {
           }
           try {
-            Bukkit.getUnsafe().removeAdvancement(key);
+            AdvancementRemover.remove(key);
           } catch (Throwable ignored) {
           }
           pendingToasts.remove(key);

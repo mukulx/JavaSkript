@@ -369,4 +369,26 @@ class ScriptLoadingTest {
     assertTrue(manager.loadScript(script));
     assertEquals(5, field(manager.getScript("Hello"), "enabled"));
   }
+
+  @Test
+  void aBatchCompilesInTheBackgroundAndStartsOnTheServerThread() throws Exception {
+    write("Hello.java", COUNTER_SCRIPT);
+    write("Broken.java", "public class Broken { int x = ; }");
+    AtomicReference<Thread> loadedOn = new AtomicReference<>();
+
+    manager.whenCompiled(
+        manager.getScriptsFolder(),
+        () -> {
+          loadedOn.set(Thread.currentThread());
+          manager.loadAllScripts();
+        });
+
+    Runnable load = serverTasks.poll(30, TimeUnit.SECONDS);
+    assertNotNull(load);
+    assertNull(manager.getScript("Hello"));
+    load.run();
+    assertSame(Thread.currentThread(), loadedOn.get());
+    assertEquals(1, field(manager.getScript("Hello"), "enabled"));
+    assertNull(manager.getScript("Broken"));
+  }
 }

@@ -11,6 +11,7 @@ scripts:
   hot-reload:
     enabled: true
     delay-ms: 500 # wait after the last save
+  error-alerts: true # show script errors in chat to players with javaskript.admin
 
 dependencies:
   cache-folder: libs

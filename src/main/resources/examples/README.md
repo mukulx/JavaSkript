@@ -19,6 +19,8 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 - **ConfigExample.java** - Multiple config files (config.yml, messages.yml)
 - **DatabaseExample.java** - SQLite database with player tracking
 - **SchedulerExample.java** - Delayed and repeating tasks
+- **ShopExample.java** - Start here: a shop, a sidebar and saved player data in one short script without imports
+- **FormExample.java** - Dialogs with icons, inputs, pages and input checks in one short script
 - **GUIExample.java** - Interactive inventory GUIs (small, large, shop examples)
 - **DialogExample.java** - Native Minecraft dialogs (alerts, confirmations, multi-action menus, forms)
 - **PDCExample.java** - PersistentDataContainer (PDC / NBT) on items and entities

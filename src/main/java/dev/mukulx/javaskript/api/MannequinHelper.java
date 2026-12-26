@@ -1,7 +1,9 @@
 package dev.mukulx.javaskript.api;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.api.chat.ChatHelper;
 import dev.mukulx.javaskript.api.mannequin.CustomMannequin;
+import dev.mukulx.javaskript.api.mannequin.MannequinListener;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
@@ -21,6 +23,7 @@ public class MannequinHelper {
 
   private final JavaSkriptPlugin plugin;
   private final String scriptKey;
+  private final ChatHelper chat;
   private final List<CustomMannequin> activeMannequins = new CopyOnWriteArrayList<>();
 
   public MannequinHelper(JavaSkriptPlugin plugin) {
@@ -30,6 +33,7 @@ public class MannequinHelper {
   public MannequinHelper(JavaSkriptPlugin plugin, String scriptKey) {
     this.plugin = plugin;
     this.scriptKey = scriptKey != null ? scriptKey : "api";
+    this.chat = new ChatHelper(plugin, this.scriptKey);
   }
 
   /**
@@ -67,7 +71,17 @@ public class MannequinHelper {
     }
     CustomMannequin custom = new CustomMannequin(plugin, this, entity);
     track(custom);
+    MannequinListener.registerWrapped(custom);
     return custom;
+  }
+
+  /** Chat access for conversations. Its actions are dropped when the script unloads. */
+  public ChatHelper getChat() {
+    return chat;
+  }
+
+  public String getScriptKey() {
+    return scriptKey;
   }
 
   /** Track an active mannequin for automatic script cleanup. */

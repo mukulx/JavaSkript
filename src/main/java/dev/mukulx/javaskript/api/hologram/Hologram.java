@@ -5,6 +5,7 @@ import dev.mukulx.javaskript.util.ServerUtil;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -30,6 +31,7 @@ public class Hologram {
   private double lineSpacing = 0.28;
   private final List<HologramLine> lines = new ArrayList<>();
   private boolean spawned = false;
+  private Consumer<Display> spawnHook = null;
 
   // Defaults applied to new lines
   private Display.Billboard defaultBillboard = Display.Billboard.CENTER;
@@ -376,6 +378,12 @@ public class Hologram {
     return this;
   }
 
+  /** Configure every display entity of this hologram, each time one is spawned. */
+  public Hologram onSpawn(Consumer<Display> hook) {
+    this.spawnHook = hook;
+    return this;
+  }
+
   /** Auto-update dynamic text lines every {@code ticks}. */
   public Hologram updateInterval(long ticks) {
     stopUpdateTask();
@@ -432,7 +440,7 @@ public class Hologram {
     for (HologramLine line : lines) {
       Location lineLoc = location.clone();
       lineLoc.setY(currentY);
-      line.spawn(lineLoc);
+      spawnLine(line, lineLoc);
       currentY -= (line.getHeight() + lineSpacing);
     }
     return this;
@@ -448,12 +456,31 @@ public class Hologram {
     this.spawned = false;
     HologramChunkListener.untrack(this);
     for (HologramLine line : lines) {
+      Display entity = line.getEntity();
+      if (entity != null && !entity.isValid() && ServerUtil.isFolia()) {
+        // Possibly in the middle of a teleport; its scheduler runs once it has arrived
+        entity.getScheduler().run(plugin, task -> entity.remove(), null);
+      }
       line.despawn();
     }
   }
 
+  /** Remove the hologram for good. Safe to call from any thread that may use the server API. */
   public void remove() {
     stopUpdateTask();
+    if (spawned && ServerUtil.isFolia() && !Bukkit.isOwnedByCurrentRegion(location)) {
+      // Scripts unload on another thread than the one that owns the entities
+      try {
+        Bukkit.getRegionScheduler().run(plugin, location, task -> removeLines());
+        return;
+      } catch (IllegalStateException | org.bukkit.plugin.IllegalPluginAccessException e) {
+        plugin.debug("Leaving hologram to the server shutdown: " + e.getMessage());
+      }
+    }
+    removeLines();
+  }
+
+  private void removeLines() {
     despawn();
     lines.clear();
   }
@@ -484,21 +511,32 @@ public class Hologram {
 
   /** Spawn the lines whose entities went away with their chunk. */
   void restore() {
-    reposition();
+    layOut(false);
   }
 
   private void reposition() {
+    layOut(true);
+  }
+
+  private void layOut(boolean moveSpawned) {
     if (!spawned || location == null) return;
     double currentY = location.getY();
     for (HologramLine line : lines) {
       Location lineLoc = location.clone();
       lineLoc.setY(currentY);
-      if (line.isSpawned()) {
+      if (!line.isSpawned()) {
+        spawnLine(line, lineLoc);
+      } else if (moveSpawned) {
         line.teleport(lineLoc);
-      } else {
-        line.spawn(lineLoc);
       }
       currentY -= (line.getHeight() + lineSpacing);
+    }
+  }
+
+  private void spawnLine(HologramLine line, Location at) {
+    line.spawn(at);
+    if (spawnHook != null && line.getEntity() != null) {
+      spawnHook.accept(line.getEntity());
     }
   }
 

@@ -1,13 +1,13 @@
 package dev.mukulx.javaskript.api.command;
 
+import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.util.ScriptErrorFormatter;
 import dev.mukulx.javaskript.util.TextUtil;
 import java.util.*;
 import java.util.function.Consumer;
-import java.util.logging.Level;
 import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -209,8 +209,8 @@ public class SubcommandBuilder {
       CommandContext ctx = new CommandContext(sender, label, args, parsed);
       try {
         callback.execute(sender, ctx);
-      } catch (Exception e) {
-        Bukkit.getLogger().log(Level.SEVERE, "Error executing /" + label, e);
+      } catch (Throwable t) {
+        ScriptErrorFormatter.log(JavaSkriptPlugin.getInstance(), "command /" + label, t);
         sender.sendMessage(
             Component.text(
                 "An error occurred while executing /" + label + ".", NamedTextColor.RED));

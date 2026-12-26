@@ -16,6 +16,7 @@ import dev.mukulx.javaskript.event.team.TeamKickEvent;
 import dev.mukulx.javaskript.event.team.TeamLeaveEvent;
 import dev.mukulx.javaskript.event.team.TeamRenameEvent;
 import dev.mukulx.javaskript.event.team.TeamRoleChangeEvent;
+import dev.mukulx.javaskript.util.TextUtil;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -851,7 +852,7 @@ public class TeamHelper implements Listener {
     Component component;
     try {
       component =
-          net.kyori.adventure.text.minimessage.MiniMessage.miniMessage()
+          TextUtil.miniMessage()
               .deserialize(
                   format,
                   net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed(
