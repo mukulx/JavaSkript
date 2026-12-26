@@ -2,6 +2,9 @@ package dev.mukulx.javaskript.script.loader;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.invoke.MethodHandles;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayList;
@@ -18,6 +21,7 @@ public class ScriptClassLoader extends URLClassLoader {
   // definition order within a script no longer matters.
   private final Map<String, byte[]> pendingBytecode = new HashMap<>();
   private long totalBytecodeBytes = 0;
+  private MethodHandles.Lookup lookup;
 
   public ScriptClassLoader(JavaSkriptPlugin plugin, String scriptName) {
     this(plugin, scriptName, new ArrayList<>());
@@ -114,6 +118,29 @@ public class ScriptClassLoader extends URLClassLoader {
     return definedClasses;
   }
 
+  /** Full access to the classes of this script, for calling them without reflection. */
+  public synchronized MethodHandles.Lookup lookup() throws IOException, IllegalAccessException {
+    if (lookup == null) {
+      String name = ScriptLookup.class.getName();
+      byte[] bytecode;
+      try (InputStream in =
+          ScriptLookup.class.getResourceAsStream(ScriptLookup.class.getSimpleName() + ".class")) {
+        if (in == null) {
+          throw new IOException(name + " is missing");
+        }
+        bytecode = in.readAllBytes();
+      }
+      try {
+        lookup =
+            (MethodHandles.Lookup)
+                defineClass(name, bytecode, 0, bytecode.length).getMethod("lookup").invoke(null);
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e);
+      }
+    }
+    return lookup;
+  }
+
   @Override
   protected Class<?> findClass(String name) throws ClassNotFoundException {
     Class<?> clazz = loadedClasses.get(name);
@@ -172,6 +199,7 @@ public class ScriptClassLoader extends URLClassLoader {
   public synchronized void unloadAll() {
     loadedClasses.clear();
     pendingBytecode.clear();
+    lookup = null;
     try {
       close();
     } catch (Exception e) {

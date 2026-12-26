@@ -255,6 +255,7 @@ public class EventHelper {
     private final EventPriority priority;
     private final boolean ignoreCancelled;
     private final List<Predicate<T>> filters = new CopyOnWriteArrayList<>();
+    private volatile boolean filtered; // most subscriptions have no filter to look through
     private final ScriptProfiler.Meter meter;
     private final Consumer<T> handler;
 
@@ -277,6 +278,7 @@ public class EventHelper {
       this.ignoreCancelled = ignoreCancelled;
       if (filter != null) {
         this.filters.add(filter);
+        this.filtered = true;
       }
       this.handler = handler;
       this.meter =
@@ -289,9 +291,6 @@ public class EventHelper {
       if (subscribed.compareAndSet(false, true)) {
         EventExecutor executor =
             (listener, event) -> {
-              if (!subscribed.get()) {
-                return;
-              }
               if (eventClass.isInstance(event)) {
                 T typed = eventClass.cast(event);
                 handleEvent(typed);
@@ -303,14 +302,11 @@ public class EventHelper {
       }
     }
 
-    private void handleEvent(T event) {
-      if (!subscribed.get()) return;
-
-      // Evaluate filters
+    private boolean passesFilters(T event) {
       for (Predicate<T> f : filters) {
         try {
           if (!f.test(event)) {
-            return;
+            return false;
           }
         } catch (Throwable t) {
           if (errorHandler != null) {
@@ -326,11 +322,17 @@ public class EventHelper {
                         + ": "
                         + t.getMessage());
           }
-          return;
+          return false;
         }
       }
+      return true;
+    }
 
-      // Check max executions before increment
+    private void handleEvent(T event) {
+      if (!subscribed.get()) return;
+
+      if (filtered && !passesFilters(event)) return;
+
       // Counted before the handler runs: a handler that triggers the same event again, or a second
       // region thread on Folia, must not get past the limit
       int count = executionCount.incrementAndGet();
@@ -339,7 +341,7 @@ public class EventHelper {
         return;
       }
 
-      long start = System.nanoTime();
+      long start = meter != null ? meter.start() : 0;
       try {
         handler.accept(event);
       } catch (Throwable t) {
@@ -350,9 +352,8 @@ public class EventHelper {
               plugin, scriptName, "event handler " + eventClass.getSimpleName(), t);
         }
       } finally {
-        long duration = System.nanoTime() - start;
         if (meter != null) {
-          meter.record(duration);
+          meter.stop(start);
         }
       }
 
@@ -390,6 +391,7 @@ public class EventHelper {
     public EventSubscription<T> filter(Predicate<T> filter) {
       if (filter != null) {
         filters.add(filter);
+        filtered = true;
       }
       return this;
     }

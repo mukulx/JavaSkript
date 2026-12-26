@@ -26,4 +26,31 @@ class ScriptProfilerTest {
       assertEquals(2.0, record.getMinMillis());
     }
   }
+
+  @Test
+  void busyHandlersAreSampledUnlessASessionRuns(@TempDir Path temp) {
+    ScriptProfiler profiler = new ScriptProfiler(TestPlugin.create(temp.toFile()));
+    ScriptProfiler.Meter meter = profiler.meter("A.java", "EVENT", "Move");
+    int calls = ScriptProfiler.CALLS_ALWAYS_TIMED + 64 * ScriptProfiler.SAMPLE_EVERY;
+
+    assertEquals(ScriptProfiler.CALLS_ALWAYS_TIMED + 64, timedOf(meter, calls));
+    assertEquals(calls, profiler.getTotalRecordedCalls());
+
+    profiler.startSession(0, null);
+    assertEquals(calls, timedOf(meter, calls));
+    assertEquals(calls, profiler.getTotalRecordedCalls());
+
+    profiler.stopSession(null);
+    assertEquals(1, timedOf(meter, ScriptProfiler.SAMPLE_EVERY));
+  }
+
+  private static int timedOf(ScriptProfiler.Meter meter, int calls) {
+    int timed = 0;
+    for (int i = 0; i < calls; i++) {
+      long start = meter.start();
+      timed += start != 0 ? 1 : 0;
+      meter.stop(start);
+    }
+    return timed;
+  }
 }

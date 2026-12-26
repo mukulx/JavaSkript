@@ -2,10 +2,8 @@ package dev.mukulx.javaskript.script;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.*;
-import dev.mukulx.javaskript.profiler.ScriptProfiler;
 import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
 import java.io.File;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -71,25 +69,8 @@ final class ScriptListeners {
       Class<? extends Event> eventClass = paramType.asSubclass(Event.class);
       method.setAccessible(true);
 
-      ScriptProfiler.Meter meter =
-          plugin.getProfiler().meter(scriptKey, "EVENT", eventClass.getSimpleName());
       EventExecutor executor =
-          (l, event) -> {
-            if (!eventClass.isInstance(event)) return;
-            long t0 = System.nanoTime();
-            try {
-              method.invoke(l, event);
-            } catch (InvocationTargetException ite) {
-              Throwable cause = ite.getCause() != null ? ite.getCause() : ite;
-              dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
-                  plugin, scriptKey, "event handler " + method.getName(), cause);
-            } catch (Exception ex) {
-              dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
-                  plugin, scriptKey, "event dispatching " + eventClass.getSimpleName(), ex);
-            } finally {
-              meter.record(System.nanoTime() - t0);
-            }
-          };
+          new HandlerExecutor(plugin, scriptKey, classLoader, listener, method, eventClass);
 
       Bukkit.getPluginManager()
           .registerEvent(

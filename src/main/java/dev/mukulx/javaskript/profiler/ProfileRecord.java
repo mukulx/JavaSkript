@@ -12,7 +12,7 @@ public class ProfileRecord {
 
   private final String category; // EVENT, TASK, COMMAND
   private final String identifier; // e.g. "PlayerMoveEvent", "runTimer#1", "/heal"
-  private final LongAdder count = new LongAdder();
+  private final AtomicLong count = new AtomicLong();
   private final LongAdder totalNanos = new LongAdder();
   private final AtomicLong maxNanos = new AtomicLong(0);
   private final AtomicLong minNanos = new AtomicLong(Long.MAX_VALUE);
@@ -29,8 +29,22 @@ public class ProfileRecord {
    * @param durationNanos Duration in nanoseconds
    */
   public void record(long durationNanos) {
-    count.increment();
-    totalNanos.add(durationNanos);
+    countCall();
+    recordTime(durationNanos, 1);
+  }
+
+  /** Count a call without its duration, and return how many there are now. */
+  long countCall() {
+    return count.incrementAndGet();
+  }
+
+  /**
+   * Add the duration of a call that was already counted.
+   *
+   * @param calls how many calls it stands for, itself included
+   */
+  void recordTime(long durationNanos, int calls) {
+    totalNanos.add(durationNanos * calls);
     recentNanos.set(durationNanos);
     // Read first: new extremes are rare, and a plain read does not contend between threads
     if (durationNanos > maxNanos.get()) {
@@ -50,7 +64,7 @@ public class ProfileRecord {
   }
 
   public long getCount() {
-    return count.sum();
+    return count.get();
   }
 
   public long getTotalNanos() {
@@ -62,13 +76,13 @@ public class ProfileRecord {
   }
 
   public double getAverageMicros() {
-    long c = count.sum();
+    long c = count.get();
     if (c == 0) return 0.0;
     return (totalNanos.sum() / (double) c) / 1_000.0;
   }
 
   public double getAverageMillis() {
-    long c = count.sum();
+    long c = count.get();
     if (c == 0) return 0.0;
     return (totalNanos.sum() / (double) c) / 1_000_000.0;
   }
@@ -125,7 +139,7 @@ public class ProfileRecord {
   }
 
   public void reset() {
-    count.reset();
+    count.set(0);
     totalNanos.reset();
     maxNanos.set(0);
     minNanos.set(Long.MAX_VALUE);

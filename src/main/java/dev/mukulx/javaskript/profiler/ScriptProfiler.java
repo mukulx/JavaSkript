@@ -26,7 +26,13 @@ import org.bukkit.scheduler.BukkitTask;
 public class ScriptProfiler {
 
   private final JavaSkriptPlugin plugin;
+  // Reading the clock twice costs more than most handlers, so busy ones are only sampled
+  static final int CALLS_ALWAYS_TIMED = 1000;
+  static final int SAMPLE_EVERY = 64;
+
   private final AtomicBoolean profilingActive = new AtomicBoolean(true);
+  // Set while /js profile start is running: every call is timed
+  private volatile boolean timeEveryCall;
   private volatile long sessionStartTime = System.currentTimeMillis();
   private volatile long sessionEndTime = 0;
   // Replaced on every reset, which tells meters that their record is no longer part of the session
@@ -58,6 +64,7 @@ public class ScriptProfiler {
 
     sessionStartTime = System.currentTimeMillis();
     sessionEndTime = 0;
+    timeEveryCall = true;
     profilingActive.set(true);
 
     if (sender != null) {
@@ -105,6 +112,7 @@ public class ScriptProfiler {
   public void stopSession(CommandSender sender) {
     cancelStopTask();
     sessionEndTime = System.currentTimeMillis();
+    timeEveryCall = false;
     // Keep background profiling active so live metrics never freeze
     profilingActive.set(true);
 
@@ -195,18 +203,50 @@ public class ScriptProfiler {
     }
 
     public void record(long durationNanos) {
-      if (!profilingActive.get()) {
-        return;
+      if (profilingActive.get()) {
+        current().record(durationNanos);
       }
+    }
+
+    /**
+     * Count a call and start its clock if this one is measured. Every call is counted; a busy
+     * handler is timed once in {@link #SAMPLE_EVERY} calls outside of a profiling session.
+     *
+     * @return the value to hand to {@link #stop}
+     */
+    public long start() {
+      if (!profilingActive.get()) {
+        return NOT_TIMED;
+      }
+      long call = current().countCall();
+      boolean sample = !timeEveryCall && call > CALLS_ALWAYS_TIMED;
+      if (sample && call % SAMPLE_EVERY != 0) {
+        return NOT_TIMED;
+      }
+      // The lowest bit remembers whether this call stands for the skipped ones as well
+      long now = System.nanoTime() & ~1L;
+      return (now == NOT_TIMED ? 2 : now) | (sample ? 1 : 0);
+    }
+
+    public void stop(long start) {
+      if (start != NOT_TIMED) {
+        long duration = Math.max(0, System.nanoTime() - (start & ~1L));
+        current().recordTime(duration, (start & 1) != 0 ? SAMPLE_EVERY : 1);
+      }
+    }
+
+    private ProfileRecord current() {
       Target current = target;
       Object now = session;
       if (current == null || current.session() != now) {
         current = new Target(now, recordOf(scriptKey, category, identifier));
         target = current;
       }
-      current.record().record(durationNanos);
+      return current.record();
     }
   }
+
+  private static final long NOT_TIMED = 0;
 
   private record Target(Object session, ProfileRecord record) {}
 
