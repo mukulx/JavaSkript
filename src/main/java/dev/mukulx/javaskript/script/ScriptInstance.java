@@ -41,6 +41,7 @@ public class ScriptInstance {
   private DialogHelper dialog;
   private PDCHelper pdc;
   private HologramHelper holograms;
+  private dev.mukulx.javaskript.api.particle.ParticleHelper particles;
   private dev.mukulx.javaskript.api.MannequinHelper mannequins;
   private dev.mukulx.javaskript.api.AdvancementHelper advancements;
   private CommandHelper commands;
@@ -128,6 +129,9 @@ public class ScriptInstance {
       this.pdc = plugin.getAPI().getPDCHelper();
       this.holograms = new HologramHelper(plugin);
       context.own("holograms", holograms::removeAll);
+      this.particles =
+          new dev.mukulx.javaskript.api.particle.ParticleHelper(plugin, scriptKey, scheduler);
+      context.own("particles", particles::close);
       this.mannequins = new dev.mukulx.javaskript.api.MannequinHelper(plugin, scriptKey);
       context.own("mannequins", mannequins::removeAll);
       this.advancements = new dev.mukulx.javaskript.api.AdvancementHelper(plugin, scriptKey);
@@ -351,6 +355,7 @@ public class ScriptInstance {
     actionBars = null;
     bossBars = null;
     holograms = null;
+    particles = null;
     mannequins = null;
     advancements = null;
     events = null;
@@ -434,6 +439,10 @@ public class ScriptInstance {
 
   public PDCHelper getPDC() {
     return pdc;
+  }
+
+  public dev.mukulx.javaskript.api.particle.ParticleHelper getParticles() {
+    return particles;
   }
 
   public HologramHelper getHolograms() {

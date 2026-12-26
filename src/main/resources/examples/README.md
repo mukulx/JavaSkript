@@ -24,6 +24,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 - **GUIExample.java** - Menus with pages, a back button and clickable items
 - **DialogExample.java** - Native Minecraft dialogs (alerts, confirmations, multi-action menus, forms)
 - **PDCExample.java** - PersistentDataContainer (PDC / NBT) on items and entities
+- **ParticleExample.java** - Every particle, shapes and running effects, in one line each
 - **HologramExample.java** - Modern Display Entity holograms (floating text, 3D items, blocks)
 - **MannequinExample.java** - Paper 1.21.11+ Mannequins (interactive NPCs, player skins, poses, equipment)
 - **ResourcePackExample.java** - Resource packs with custom item models, hosted by JavaSkript and sent to every player
@@ -81,6 +82,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 | Menus | GUIExample, ShopExample |
 | Paper Dialogs | DialogExample |
 | PersistentData (PDC) | PDCExample |
+| Particles | ParticleExample |
 | Modern Holograms | HologramExample |
 | PlaceholderAPI | PlaceholderExample |
 | Multiple Classes | MultiClassExample |

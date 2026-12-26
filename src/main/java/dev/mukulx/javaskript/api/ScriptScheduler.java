@@ -10,6 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -239,6 +240,66 @@ public class ScriptScheduler {
     } else {
       return runLater(runnable, delayTicks);
     }
+  }
+
+  /** Run a task on the region of a location (Folia) or the main thread (Paper). */
+  public Object runAtLocation(Location location, Runnable runnable) {
+    if (!isFolia) {
+      return run(runnable);
+    }
+    Runnable profiled = wrap("runAtLocation", runnable);
+    Object task = Bukkit.getRegionScheduler().run(plugin, location.clone(), t -> profiled.run());
+    track(task);
+    return task;
+  }
+
+  /** Run a task repeatedly on the region of a location (Folia) or the main thread (Paper). */
+  public TaskHandle runTimerAtLocation(
+      Location location, Runnable runnable, long delayTicks, long periodTicks) {
+    if (!isFolia) {
+      return runTimerHandle(runnable, delayTicks, periodTicks);
+    }
+    Runnable profiled = wrap("runTimerAtLocation", runnable);
+    Object task =
+        Bukkit.getRegionScheduler()
+            .runAtFixedRate(
+                plugin,
+                location.clone(),
+                t -> profiled.run(),
+                Math.max(1L, delayTicks),
+                Math.max(1L, periodTicks));
+    track(task);
+    return handle(task);
+  }
+
+  /**
+   * Run a task repeatedly on the region of an entity (Folia) or the main thread (Paper).
+   *
+   * @param gone Called instead when the entity was removed. Only Folia does this; check the entity
+   *     in the task on Paper
+   */
+  public TaskHandle runTimerAtEntity(
+      Entity entity, Runnable runnable, Runnable gone, long delayTicks, long periodTicks) {
+    if (!isFolia) {
+      return runTimerHandle(runnable, delayTicks, periodTicks);
+    }
+    Runnable profiled = wrap("runTimerAtEntity", runnable);
+    Runnable retired = wrap("runTimerAtEntity", gone);
+    Object task =
+        entity
+            .getScheduler()
+            .runAtFixedRate(
+                plugin,
+                t -> profiled.run(),
+                retired,
+                Math.max(1L, delayTicks),
+                Math.max(1L, periodTicks));
+    if (task == null) {
+      run(gone); // removed already
+      return handle(null);
+    }
+    track(task);
+    return handle(task);
   }
 
   /**
