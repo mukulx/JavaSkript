@@ -208,4 +208,33 @@ class AdvancementTest {
     AdvancementHelper.dispatchDone(player, adv);
     assertTrue(callbackFired.get());
   }
+
+  @Test
+  void unloadingResendsAdvancementsOnlyWhenSomeWereRemoved() {
+    try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+      UnsafeValues unsafe = mock(UnsafeValues.class);
+      bukkit.when(Bukkit::getUnsafe).thenReturn(unsafe);
+      bukkit.when(Bukkit::getOnlinePlayers).thenReturn(List.of());
+      when(unsafe.loadAdvancement(any(), any())).thenReturn(mock(Advancement.class));
+
+      AdvancementHelper.resendIfNeeded(); // left over from another test
+      bukkit.clearInvocations();
+
+      helper.removeAll();
+      AdvancementHelper.resendIfNeeded();
+      bukkit.verify(Bukkit::updateResources, never());
+
+      AdvancementHelper first = new AdvancementHelper(plugin, "First.java");
+      AdvancementHelper second = new AdvancementHelper(plugin, "Second.java");
+      first.register(first.create("a"));
+      second.register(second.create("b"));
+      bukkit.clearInvocations();
+
+      first.removeAll();
+      second.removeAll();
+      AdvancementHelper.resendIfNeeded();
+      AdvancementHelper.resendIfNeeded();
+      bukkit.verify(Bukkit::updateResources, times(1));
+    }
+  }
 }

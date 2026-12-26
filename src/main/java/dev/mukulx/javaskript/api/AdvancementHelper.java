@@ -9,6 +9,7 @@ import io.papermc.paper.advancement.AdvancementDisplay;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -29,6 +30,8 @@ import org.bukkit.inventory.ItemStack;
 public class AdvancementHelper {
 
   private static final Set<AdvancementHelper> ACTIVE_HELPERS = ConcurrentHashMap.newKeySet();
+  // Set while removed advancements still have to be taken from the players' clients
+  private static final AtomicBoolean RESEND = new AtomicBoolean();
 
   private final JavaSkriptPlugin plugin;
   private final String scriptName;
@@ -135,10 +138,7 @@ public class AdvancementHelper {
       if (custom.hasCompletionHandler()) {
         completionHandlers.put(key, custom.getCompletionHandler());
       }
-      try {
-        Bukkit.updateResources();
-      } catch (Throwable ignored) {
-      }
+      resendNow();
     }
     return adv;
   }
@@ -151,10 +151,38 @@ public class AdvancementHelper {
     boolean removed = false;
     try {
       removed = AdvancementRemover.remove(key);
+    } catch (Throwable ignored) {
+    }
+    resendNow();
+    return removed;
+  }
+
+  /** Send every player the current advancements. This is expensive: it includes all recipes. */
+  private static void resendNow() {
+    RESEND.set(false);
+    try {
       Bukkit.updateResources();
     } catch (Throwable ignored) {
     }
-    return removed;
+  }
+
+  /** Send the advancements if a removal is still waiting for it. */
+  public static void resendIfNeeded() {
+    if (RESEND.get()) {
+      resendNow();
+    }
+  }
+
+  /** One resend covers every script that unloads in the same tick. */
+  private void resendSoon() {
+    // While the plugin disables no task runs anymore; onDisable sends them at the end
+    if (RESEND.compareAndSet(false, true) && plugin.isEnabled()) {
+      try {
+        ServerUtil.runLaterSync(plugin, AdvancementHelper::resendIfNeeded, 1L);
+      } catch (RuntimeException e) {
+        resendNow();
+      }
+    }
   }
 
   /** Unregister a custom advancement by string key. */
@@ -170,6 +198,11 @@ public class AdvancementHelper {
   /** Unregister all advancements created by this script and remove from connected players. */
   public void removeAll() {
     ACTIVE_HELPERS.remove(this);
+    completionHandlers.clear();
+    globalCompletionHandlers.clear();
+    if (registeredAdvancements.isEmpty() && pendingToasts.isEmpty()) {
+      return;
+    }
 
     // Clean up temporary toast advancements
     for (NamespacedKey key : new ArrayList<>(pendingToasts)) {
@@ -205,13 +238,7 @@ public class AdvancementHelper {
       }
     }
     registeredAdvancements.clear();
-    completionHandlers.clear();
-    globalCompletionHandlers.clear();
-
-    try {
-      Bukkit.updateResources();
-    } catch (Throwable ignored) {
-    }
+    resendSoon();
 
     plugin.debug("Removed all custom advancements for script: " + scriptName);
   }

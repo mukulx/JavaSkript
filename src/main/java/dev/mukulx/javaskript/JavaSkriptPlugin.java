@@ -256,6 +256,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       if (scriptManager != null) {
         scriptManager.shutdown();
         scriptManager.unloadAllScripts();
+        dev.mukulx.javaskript.api.AdvancementHelper.resendIfNeeded();
       }
     } catch (Throwable t) {
       getLogger().log(Level.SEVERE, "Error unloading scripts on disable: " + t.getMessage(), t);
