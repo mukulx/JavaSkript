@@ -57,7 +57,7 @@ class ScriptLoadingTest {
     when(plugin.getServer().getPluginManager().getPlugins()).thenReturn(new Plugin[0]);
     when(plugin.getName()).thenReturn("JavaSkript");
     when(plugin.isEnabled()).thenReturn(true);
-    ScriptManager created = new ScriptManager(plugin, serverTasks::add);
+    ScriptManager created = new ScriptManager(plugin, serverTasks::add, serverTasks::add);
     when(plugin.getScriptManager()).thenReturn(created);
     return created;
   }
@@ -390,5 +390,127 @@ class ScriptLoadingTest {
     assertSame(Thread.currentThread(), loadedOn.get());
     assertEquals(1, field(manager.getScript("Hello"), "enabled"));
     assertNull(manager.getScript("Broken"));
+  }
+
+  private void runServerTasks() {
+    for (Runnable task = serverTasks.poll(); task != null; task = serverTasks.poll()) {
+      task.run();
+    }
+  }
+
+  @Test
+  void aGradualReloadTakesOneTickPerScriptWhenTheBudgetIsSpent() throws Exception {
+    write("A.java", "@LoadAfter(\"B\") public class A {}");
+    write("B.java", "public class B {}");
+    manager.loadAllScripts();
+    ScriptInstance before = manager.getScript("A");
+    manager.batchNanosPerTick = 0;
+    AtomicReference<Integer> done = new AtomicReference<>();
+
+    manager.reloadAllGradually(() -> done.set(manager.getLoadedScripts().size()));
+    runNextServerTask(); // the first unload ran at once, this is the second
+    assertTrue(manager.getLoadedScripts().isEmpty());
+    runNextServerTask();
+    assertNotNull(manager.getScript("B"), "the order of @LoadAfter is kept");
+    assertNull(manager.getScript("A"));
+    assertNull(done.get());
+    runServerTasks();
+
+    assertEquals(2, done.get());
+    assertNotSame(before, manager.getScript("A"));
+  }
+
+  @Test
+  void unloadingEverythingStopsAGradualReload() throws Exception {
+    write("A.java", "public class A {}");
+    write("B.java", "public class B {}");
+    manager.loadAllScripts();
+    manager.batchNanosPerTick = 0;
+    manager.reloadAllGradually(() -> {});
+
+    manager.unloadAllScripts();
+    runServerTasks();
+
+    assertTrue(manager.getLoadedScripts().isEmpty());
+  }
+
+  @Test
+  void aSecondGradualReloadReplacesTheFirst() throws Exception {
+    write("Hello.java", COUNTER_SCRIPT);
+    write("Other.java", "public class Other {}");
+    manager.loadAllScripts();
+    manager.batchNanosPerTick = 0;
+    AtomicReference<String> done = new AtomicReference<>("");
+
+    manager.reloadAllGradually(() -> done.updateAndGet(text -> text + "1"));
+    manager.reloadAllGradually(() -> done.updateAndGet(text -> text + "2"));
+    runServerTasks();
+
+    assertEquals("2", done.get());
+    assertEquals(2, manager.getLoadedScripts().size());
+    assertEquals(1, field(manager.getScript("Hello"), "enabled"));
+  }
+
+  @Test
+  void aScriptUnloadedDuringAGradualReloadStaysUnloaded() throws Exception {
+    write("A.java", "public class A {}");
+    write("B.java", "public class B {}");
+    manager.batchNanosPerTick = 0;
+    manager.loadAllGradually(() -> {});
+
+    manager.unloadScript("B");
+    runServerTasks();
+
+    assertEquals(java.util.Set.of("A.java"), manager.getLoadedScripts().keySet());
+  }
+
+  @Test
+  void anEditAfterCompilingAheadIsNotMissed() throws Exception {
+    File script = write("Hello.java", COUNTER_SCRIPT);
+    manager.compileAhead(manager.getScriptsFolder()).get(60, TimeUnit.SECONDS);
+    Files.writeString(script.toPath(), COUNTER_SCRIPT.replace("enabled++", "enabled += 5"));
+
+    manager.loadAllScripts();
+
+    assertEquals(5, field(manager.getScript("Hello"), "enabled"));
+  }
+
+  @Test
+  void scriptsOfABatchDoNotSeeEachOther() throws Exception {
+    // Location is Bukkit's in one script and a class of its own in the other
+    write(
+        "Uses.java",
+        "import org.bukkit.*; public class Uses { public static Class<?> type = Location.class; }");
+    write("Declares.java", "public class Declares {} class Location {}");
+    write("Leaks.java", "public class Leaks { Hidden hidden; }");
+    write("Hides.java", "public class Hides {} class Hidden {}");
+    write("sub/Uses.java", "public class Uses { public static Class<?> type = null; }");
+    write("Plain.java", "public class Plain {}");
+    write("Broken.java", "public class Broken { int x = ; }");
+
+    manager.loadAllScripts();
+
+    assertEquals(
+        java.util.Set.of("Uses.java", "Declares.java", "Hides.java", "sub/Uses.java", "Plain.java"),
+        manager.getLoadedScripts().keySet());
+    assertSame(
+        org.bukkit.Location.class,
+        manager.getScript("Uses").getScriptClass().getField("type").get(null));
+  }
+
+  @Test
+  void anErrorInOneScriptDoesNotStopAGradualReload() throws Exception {
+    write("A.java", "public class A { public void onEnable() { throw new AssertionError(); } }");
+    write("B.java", "public class B { public void onDisable() { throw new AssertionError(); } }");
+    write("C.java", "public class C {}");
+    manager.loadAllScripts();
+    AtomicReference<Boolean> done = new AtomicReference<>(false);
+
+    manager.reloadAllGradually(() -> done.set(true));
+    runServerTasks();
+
+    assertTrue(done.get());
+    assertNotNull(manager.getScript("B"));
+    assertNotNull(manager.getScript("C"));
   }
 }

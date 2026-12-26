@@ -41,11 +41,13 @@ public class ReloadSubCommand extends SubCommand {
           sender,
           scripts.getScriptsFolder(),
           () -> {
-            scripts.reloadAllScripts();
-            int count = scripts.getLoadedScripts().size();
-            sender.sendMessage(
-                Component.text("Successfully reloaded " + count + " script(s)!")
-                    .color(NamedTextColor.GREEN));
+            scripts.reloadAllGradually(
+                () -> {
+                  int count = scripts.getLoadedScripts().size();
+                  sender.sendMessage(
+                      Component.text("Successfully reloaded " + count + " script(s)!")
+                          .color(NamedTextColor.GREEN));
+                });
           });
     } else {
       // Check if target is a directory

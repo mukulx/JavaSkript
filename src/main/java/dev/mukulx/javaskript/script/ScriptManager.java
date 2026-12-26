@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +36,8 @@ public class ScriptManager {
   private static final Pattern DEPENDENCY_COMMENT_PATTERN =
       Pattern.compile("//\\s*@dependency\\s+([^\\s]+)");
 
+  private static final int LARGEST_GROUP = 50;
+
   private static final com.google.gson.Gson GSON = new com.google.gson.Gson();
 
   private final JavaSkriptPlugin plugin;
@@ -55,19 +58,51 @@ public class ScriptManager {
   private final Map<String, ActiveVersion> activeVersions = new ConcurrentHashMap<>();
   private final ExecutorService compileExecutor;
   private final Consumer<Runnable> serverThread;
+  private final Consumer<Runnable> nextTick;
+  // What compiling ahead learned about each file, so loading it does not repeat the work
+  private final Map<File, Ahead> ahead = new ConcurrentHashMap<>();
+  // How long one tick may spend on a batch; the rest of the 50 ms belongs to the server
+  long batchNanosPerTick = 20_000_000L;
+  private Batch batch; // guarded by this
+
+  private record Ahead(
+      long lastModified, long length, String source, String base, String fingerprint) {
+    boolean isCurrent(File file) {
+      return file.lastModified() == lastModified && file.length() == length;
+    }
+  }
+
+  /** Scripts that are being replaced a few per tick. */
+  private static final class Batch {
+    final Deque<String> unload = new ArrayDeque<>();
+    final Deque<File> load = new ArrayDeque<>();
+    final boolean replacesAll;
+    final Runnable done;
+
+    Batch(boolean replacesAll, Runnable done) {
+      this.replacesAll = replacesAll;
+      this.done = done;
+    }
+  }
 
   private record ResolvedDependencies(List<String> coordinates, List<File> files) {}
 
   public ScriptManager(JavaSkriptPlugin plugin) {
-    this(plugin, task -> dev.mukulx.javaskript.util.ServerUtil.runSync(plugin, task));
+    this(
+        plugin,
+        task -> dev.mukulx.javaskript.util.ServerUtil.runSync(plugin, task),
+        task -> dev.mukulx.javaskript.util.ServerUtil.runLaterSync(plugin, task, 1L));
   }
 
   /**
    * @param serverThread runs a task on the server thread; replaced by tests
+   * @param nextTick runs a task on the server thread, but not in this tick anymore
    */
-  ScriptManager(JavaSkriptPlugin plugin, Consumer<Runnable> serverThread) {
+  ScriptManager(
+      JavaSkriptPlugin plugin, Consumer<Runnable> serverThread, Consumer<Runnable> nextTick) {
     this.plugin = plugin;
     this.serverThread = serverThread;
+    this.nextTick = nextTick;
     // One thread: compiles never overlap, and queued edits are compiled in the order they arrived
     this.compileExecutor =
         Executors.newSingleThreadExecutor(
@@ -278,7 +313,7 @@ public class ScriptManager {
         count++;
       }
     }
-    precompiled.clear();
+    forgetAhead();
     return count;
   }
 
@@ -442,6 +477,7 @@ public class ScriptManager {
   // ==========================================
 
   public void loadAllScripts() {
+    cancelBatch(); // this loads everything the batch had left
     if (!scriptsFolder.exists() || !scriptsFolder.isDirectory()) {
       plugin.getLogger().warning("Scripts folder does not exist!");
       return;
@@ -452,8 +488,94 @@ public class ScriptManager {
     for (File file : files) {
       loadScript(file);
     }
-    precompiled.clear();
+    finishLoadingAll(files);
+  }
+
+  private void finishLoadingAll(List<File> files) {
+    forgetAhead();
     compilationCache.retainOnly(files.stream().map(this::getScriptKey).toList());
+  }
+
+  private void forgetAhead() {
+    precompiled.clear();
+    ahead.clear();
+  }
+
+  /**
+   * Unload every script and load all of them again, a few per tick, so that the server keeps
+   * ticking meanwhile. Call on the server thread, best from {@link #whenCompiled}.
+   *
+   * @param done runs on the server thread when the last script was loaded
+   */
+  public void reloadAllGradually(Runnable done) {
+    startBatch(true, done);
+  }
+
+  /** Like {@link #loadAllScripts}, but only a few scripts per tick. */
+  public void loadAllGradually(Runnable done) {
+    startBatch(false, done);
+  }
+
+  private synchronized void startBatch(boolean replacesAll, Runnable done) {
+    cancelBatch(); // both cover every script, so the new one includes what was left
+    List<File> files = orderForLoading(ScriptFiles.scripts(scriptsFolder));
+    precompile(files);
+    Batch started =
+        new Batch(
+            replacesAll,
+            () -> {
+              finishLoadingAll(files);
+              done.run();
+            });
+    if (replacesAll) {
+      started.unload.addAll(loadedScripts.keySet());
+      pendingDependencies.clear();
+    }
+    started.load.addAll(files);
+    batch = started;
+    plugin.getCommandRegistry().holdSync();
+    continueBatch(started);
+  }
+
+  private void continueBatch(Batch current) {
+    synchronized (this) {
+      if (batch != current) {
+        return;
+      }
+      long end = System.nanoTime() + batchNanosPerTick;
+      do {
+        try {
+          if (!current.unload.isEmpty()) {
+            unloadScript(current.unload.poll(), false);
+          } else if (!current.load.isEmpty()) {
+            File file = current.load.poll();
+            // Gone, or already started again by the file watcher or a command
+            if (file.exists() && !(current.replacesAll && isLoadedAndUnchanged(file))) {
+              loadScript(file);
+            }
+          }
+        } catch (Throwable t) {
+          // One bad script must not leave the others unloaded
+          plugin.getLogger().log(Level.SEVERE, "Error while reloading scripts", t);
+        }
+        if (batch != current) {
+          return; // a script started another batch
+        }
+      } while (!(current.unload.isEmpty() && current.load.isEmpty()) && System.nanoTime() < end);
+      if (!(current.unload.isEmpty() && current.load.isEmpty())) {
+        nextTick.accept(() -> continueBatch(current));
+        return;
+      }
+      cancelBatch();
+    }
+    current.done.run();
+  }
+
+  private synchronized void cancelBatch() {
+    if (batch != null) {
+      batch = null;
+      plugin.getCommandRegistry().releaseSync();
+    }
   }
 
   /**
@@ -492,14 +614,21 @@ public class ScriptManager {
    * event handler rewrites, or which fails here, is compiled again by its own load.
    */
   private void precompile(List<File> files) {
-    record Job(String key, String source, List<File> dependencies, String fingerprint) {}
     List<Job> jobs = new ArrayList<>();
     for (File file : files) {
       String key = getScriptKey(file);
-      if (isDashDisabled(file) || disabledScripts.contains(key)) {
+      Ahead known = ahead.get(file);
+      if (isDashDisabled(file)
+          || disabledScripts.contains(key)
+          || (known != null
+              && known.isCurrent(file)
+              && known.base().equals(compiler.baseFingerprint()))) {
         continue;
       }
       try {
+        // Stamp first: a save in between then looks different from what was read
+        long lastModified = file.lastModified();
+        long length = file.length();
         String source = Files.readString(file.toPath());
         if (DISABLED_MARKER_PATTERN.matcher(source).find()) {
           continue;
@@ -508,10 +637,15 @@ public class ScriptManager {
         if (dependencies == null) {
           continue; // has to be downloaded first
         }
+        String base = compiler.baseFingerprint();
         String fingerprint = compiler.fingerprint(key, source, dependencies);
-        if (cachedClasses(key, fingerprint) == null) {
+        Map<String, byte[]> cached = cachedClasses(key, fingerprint);
+        if (cached == null) {
           jobs.add(new Job(key, source, dependencies, fingerprint));
+        } else {
+          precompiled.put(fingerprint, cached);
         }
+        ahead.put(file, new Ahead(lastModified, length, source, base, fingerprint));
       } catch (Exception e) {
         plugin.debug("Not compiling " + key + " ahead: " + e.getMessage());
       }
@@ -530,31 +664,97 @@ public class ScriptManager {
               return thread;
             });
     try {
-      List<java.util.concurrent.Future<?>> pending = new ArrayList<>();
-      for (Job job : jobs) {
-        pending.add(
-            pool.submit(
-                () -> {
-                  CompileResult result =
-                      compiler.compileQuietly(job.key(), job.source(), job.dependencies());
-                  if (result.success()) {
-                    precompiled.put(job.fingerprint(), result.classes());
-                    compilationCache.put(job.key(), job.fingerprint(), result.classes());
-                  }
-                }));
+      List<Callable<List<Job>>> groups = new ArrayList<>();
+      for (List<Job> group : groupsToCompileTogether(jobs, threads)) {
+        groups.add(() -> compileTogether(group));
       }
-      for (java.util.concurrent.Future<?> future : pending) {
-        try {
-          future.get();
-        } catch (java.util.concurrent.ExecutionException e) {
-          plugin.debug("Compiling ahead failed: " + e.getCause());
-        }
+      List<Callable<List<Job>>> single = new ArrayList<>();
+      for (Job job : await(pool.invokeAll(groups))) {
+        single.add(
+            () -> {
+              CompileResult result =
+                  compiler.compileQuietly(job.key(), job.source(), job.dependencies());
+              if (result.success()) {
+                keep(job, result.classes());
+              }
+              return List.of();
+            });
       }
+      await(pool.invokeAll(single));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
     } finally {
       pool.shutdownNow();
     }
+  }
+
+  /** A script that has to be compiled for a batch load. */
+  private record Job(String key, String source, List<File> dependencies, String fingerprint) {}
+
+  private void keep(Job job, Map<String, byte[]> classes) {
+    precompiled.put(job.fingerprint(), classes);
+    compilationCache.put(job.key(), job.fingerprint(), classes);
+  }
+
+  private List<Job> await(List<java.util.concurrent.Future<List<Job>>> results)
+      throws InterruptedException {
+    List<Job> left = new ArrayList<>();
+    for (java.util.concurrent.Future<List<Job>> result : results) {
+      try {
+        left.addAll(result.get());
+      } catch (java.util.concurrent.ExecutionException e) {
+        plugin.debug("Compiling ahead failed: " + e.getCause());
+      }
+    }
+    return left;
+  }
+
+  /** Scripts with the same dependencies that do not mention each other; the rest go alone. */
+  private static List<List<Job>> groupsToCompileTogether(List<Job> jobs, int threads) {
+    Map<List<File>, Map<ScriptCompiler.Source, Job>> byDependencies = new LinkedHashMap<>();
+    for (Job job : jobs) {
+      byDependencies
+          .computeIfAbsent(job.dependencies(), key -> new LinkedHashMap<>())
+          .put(new ScriptCompiler.Source(job.key(), job.source()), job);
+    }
+    // One group per thread, but small enough that a broken script does not hold up too many others
+    int size = Math.max(1, Math.min(LARGEST_GROUP, Math.ceilDiv(jobs.size(), threads)));
+    List<List<Job>> groups = new ArrayList<>();
+    for (Map<ScriptCompiler.Source, Job> candidates : byDependencies.values()) {
+      Set<ScriptCompiler.Source> together = ScriptCompiler.independent(candidates.keySet());
+      List<Job> group = new ArrayList<>();
+      for (Map.Entry<ScriptCompiler.Source, Job> candidate : candidates.entrySet()) {
+        if (!together.contains(candidate.getKey())) {
+          groups.add(List.of(candidate.getValue()));
+          continue;
+        }
+        group.add(candidate.getValue());
+        if (group.size() == size) {
+          groups.add(group);
+          group = new ArrayList<>();
+        }
+      }
+      if (!group.isEmpty()) {
+        groups.add(group);
+      }
+    }
+    return groups;
+  }
+
+  /** Compile a group at once and return the scripts that still have to be compiled alone. */
+  private List<Job> compileTogether(List<Job> group) {
+    if (group.size() == 1) {
+      return group;
+    }
+    Map<String, Map<String, byte[]>> compiled =
+        compiler.compileTogether(
+            group.stream().map(job -> new ScriptCompiler.Source(job.key(), job.source())).toList(),
+            group.get(0).dependencies());
+    if (compiled == null) {
+      return group;
+    }
+    group.forEach(job -> keep(job, compiled.get(job.key())));
+    return List.of();
   }
 
   /** Bytecode for this exact fingerprint from the running version, this batch or the disk. */
@@ -583,7 +783,7 @@ public class ScriptManager {
       }
       List<String> after = Collections.emptyList();
       try {
-        after = ScriptLoadOrder.parseLoadAfter(Files.readString(file.toPath()));
+        after = ScriptLoadOrder.parseLoadAfter(read(file));
       } catch (IOException e) {
         plugin.debug("Could not read " + key + " for load ordering: " + e.getMessage());
       }
@@ -593,6 +793,14 @@ public class ScriptManager {
     List<File> ordered = ScriptLoadOrder.sort(entries, plugin.getLogger()::warning);
     ordered.addAll(disabled);
     return ordered;
+  }
+
+  /** The source of a script, without reading it again if it was just compiled ahead. */
+  private String read(File file) throws IOException {
+    Ahead known = ahead.get(file);
+    return known != null && known.isCurrent(file)
+        ? known.source()
+        : Files.readString(file.toPath());
   }
 
   /** What the main-thread checks learned about a script before it is compiled. */
@@ -793,7 +1001,7 @@ public class ScriptManager {
 
     // Time first: a save in between then looks newer than what was read and is picked up again
     long lastModified = scriptFile.lastModified();
-    String scriptContent = Files.readString(scriptFile.toPath());
+    String scriptContent = read(scriptFile);
 
     // Fire pre-compile event allowing external plugins/addons to preprocess or cancel
     dev.mukulx.javaskript.event.ScriptPreCompileEvent preCompileEvent =
@@ -897,7 +1105,14 @@ public class ScriptManager {
    * Safe to call off the server thread.
    */
   private Compiled compile(Prepared prepared, List<File> dependencyFiles) {
-    String fingerprint = compiler.fingerprint(prepared.key(), prepared.source(), dependencyFiles);
+    Ahead known = ahead.get(prepared.file());
+    // The same text object: nobody rewrote the script since it was compiled ahead
+    String fingerprint =
+        known != null
+                && known.source() == prepared.source()
+                && known.base().equals(compiler.baseFingerprint())
+            ? known.fingerprint()
+            : compiler.fingerprint(prepared.key(), prepared.source(), dependencyFiles);
     Map<String, byte[]> cached = cachedClasses(prepared.key(), fingerprint);
     if (cached != null) {
       plugin.debug("Using cached compilation for: " + prepared.key());
@@ -1063,6 +1278,12 @@ public class ScriptManager {
   // ==========================================
 
   public boolean unloadScript(String scriptKey) {
+    synchronized (this) {
+      if (batch != null) {
+        String key = normalizeKey(scriptKey);
+        batch.load.removeIf(file -> getScriptKey(file).equals(key));
+      }
+    }
     return unloadScript(scriptKey, false);
   }
 
@@ -1104,10 +1325,12 @@ public class ScriptManager {
 
   /** Stop the background compiler. Called when the plugin disables. */
   public void shutdown() {
+    cancelBatch();
     compileExecutor.shutdownNow();
   }
 
   public void unloadAllScripts() {
+    cancelBatch();
     List<String> scriptNames = new ArrayList<>(loadedScripts.keySet());
     for (String scriptName : scriptNames) {
       try {

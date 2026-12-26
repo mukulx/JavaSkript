@@ -44,11 +44,13 @@ public class RestartSubCommand extends SubCommand {
             sender.sendMessage(Component.text("All scripts unloaded").color(NamedTextColor.GRAY));
             later(
                 () -> {
-                  scripts.loadAllScripts();
-                  int count = scripts.getLoadedScripts().size();
-                  sender.sendMessage(
-                      Component.text("Successfully restarted " + count + " script(s)!")
-                          .color(NamedTextColor.GREEN));
+                  scripts.loadAllGradually(
+                      () -> {
+                        int count = scripts.getLoadedScripts().size();
+                        sender.sendMessage(
+                            Component.text("Successfully restarted " + count + " script(s)!")
+                                .color(NamedTextColor.GREEN));
+                      });
                 });
           });
     } else if (scripts.isDirectory(rawTarget)) {

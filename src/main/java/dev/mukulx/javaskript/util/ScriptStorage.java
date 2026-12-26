@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.util;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 /** Produces stable, path-safe storage identifiers for script-owned files. */
 public final class ScriptStorage {
@@ -25,9 +26,7 @@ public final class ScriptStorage {
     try {
       byte[] hash =
           MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-      StringBuilder result = new StringBuilder(12);
-      for (int i = 0; i < 6; i++) result.append(String.format("%02x", hash[i]));
-      return result.toString();
+      return HexFormat.of().formatHex(hash, 0, 6);
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 is unavailable", e);
     }

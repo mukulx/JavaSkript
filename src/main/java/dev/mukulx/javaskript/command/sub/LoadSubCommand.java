@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.command.sub;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.script.ScriptManager;
 import java.io.File;
 import java.util.*;
 import net.kyori.adventure.text.Component;
@@ -29,11 +30,14 @@ public class LoadSubCommand extends SubCommand {
           sender,
           plugin.getScriptManager().getScriptsFolder(),
           () -> {
-            plugin.getScriptManager().loadAllScripts();
-            int count = plugin.getScriptManager().getLoadedScripts().size();
-            sender.sendMessage(
-                Component.text("Successfully loaded " + count + " script(s)!")
-                    .color(NamedTextColor.GREEN));
+            ScriptManager scripts = plugin.getScriptManager();
+            scripts.loadAllGradually(
+                () -> {
+                  int count = scripts.getLoadedScripts().size();
+                  sender.sendMessage(
+                      Component.text("Successfully loaded " + count + " script(s)!")
+                          .color(NamedTextColor.GREEN));
+                });
           });
       return;
     }

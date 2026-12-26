@@ -7,6 +7,6 @@ import java.util.function.Consumer;
 public final class TestScriptManager extends ScriptManager {
 
   public TestScriptManager(JavaSkriptPlugin plugin, Consumer<Runnable> serverThread) {
-    super(plugin, serverThread::accept);
+    super(plugin, serverThread::accept, serverThread::accept);
   }
 }

@@ -31,7 +31,10 @@ public class PlaceholderHelper {
     this.placeholders = new ConcurrentHashMap<>();
     ACTIVE_HELPERS.put(this.scriptName, this);
 
-    // Check if PlaceholderAPI is available
+    // Searching for a class that does not exist asks every plugin, so look for the plugin first
+    if (plugin.getServer().getPluginManager().getPlugin("PlaceholderAPI") == null) {
+      return;
+    }
     try {
       // Looked up once; parsing runs for every scoreboard line and chat message
       setPlaceholders =

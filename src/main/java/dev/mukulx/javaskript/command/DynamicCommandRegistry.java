@@ -225,7 +225,28 @@ public class DynamicCommandRegistry {
   private final java.util.concurrent.atomic.AtomicBoolean syncPending =
       new java.util.concurrent.atomic.AtomicBoolean(false);
 
+  private volatile boolean syncHeld;
+  private volatile boolean syncWanted;
+
+  /** Hold back the updates sent to players while many scripts change their commands. */
+  public void holdSync() {
+    syncHeld = true;
+  }
+
+  /** Send one update for everything that changed since {@link #holdSync()}. */
+  public void releaseSync() {
+    syncHeld = false;
+    if (syncWanted) {
+      syncWanted = false;
+      syncCommands();
+    }
+  }
+
   public void syncCommands() {
+    if (syncHeld) {
+      syncWanted = true;
+      return;
+    }
     // Schedulers refuse new tasks once the plugin is disabled. During onDisable the owner calls
     // syncCommandsNow() once after all commands are gone instead.
     if (!plugin.isEnabled()) {
