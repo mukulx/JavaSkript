@@ -66,6 +66,13 @@ public class DatabaseHelper {
 
       String url = "jdbc:sqlite:" + dbFile.getAbsolutePath();
       connection = DriverManager.getConnection(url);
+      // Without these every single write waits for the disk several times
+      try (java.sql.Statement settings = connection.createStatement()) {
+        settings.execute("PRAGMA journal_mode=WAL");
+        settings.execute("PRAGMA synchronous=NORMAL");
+      } catch (SQLException e) {
+        plugin.debug("[" + scriptName + "] Using the default journal mode: " + e.getMessage());
+      }
 
       plugin.getLogger().info("[" + scriptName + "] Connected to database");
       return true;
