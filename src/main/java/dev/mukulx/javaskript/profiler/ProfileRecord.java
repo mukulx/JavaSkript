@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.profiler;
 
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import java.util.concurrent.atomic.LongAdder;
 import net.kyori.adventure.text.format.NamedTextColor;
 
@@ -12,13 +13,23 @@ public class ProfileRecord {
 
   private final String category; // EVENT, TASK, COMMAND
   private final String identifier; // e.g. "PlayerMoveEvent", "runTimer#1", "/heal"
-  private final AtomicLong count = new AtomicLong();
+  // The session this record belongs to; meters look the next one up when it is over
+  final ScriptProfiler.Session session;
+  // In the object itself, unlike an AtomicLong: it changes on every call of a handler
+  private volatile long count;
+  private static final AtomicLongFieldUpdater<ProfileRecord> COUNT =
+      AtomicLongFieldUpdater.newUpdater(ProfileRecord.class, "count");
   private final LongAdder totalNanos = new LongAdder();
   private final AtomicLong maxNanos = new AtomicLong(0);
   private final AtomicLong minNanos = new AtomicLong(Long.MAX_VALUE);
   private final AtomicLong recentNanos = new AtomicLong(0);
 
   public ProfileRecord(String category, String identifier) {
+    this(category, identifier, null);
+  }
+
+  ProfileRecord(String category, String identifier, ScriptProfiler.Session session) {
+    this.session = session;
     this.category = category;
     this.identifier = identifier;
   }
@@ -35,7 +46,7 @@ public class ProfileRecord {
 
   /** Count a call without its duration, and return how many there are now. */
   long countCall() {
-    return count.incrementAndGet();
+    return COUNT.incrementAndGet(this);
   }
 
   /**
@@ -64,7 +75,7 @@ public class ProfileRecord {
   }
 
   public long getCount() {
-    return count.get();
+    return count;
   }
 
   public long getTotalNanos() {
@@ -76,13 +87,13 @@ public class ProfileRecord {
   }
 
   public double getAverageMicros() {
-    long c = count.get();
+    long c = count;
     if (c == 0) return 0.0;
     return (totalNanos.sum() / (double) c) / 1_000.0;
   }
 
   public double getAverageMillis() {
-    long c = count.get();
+    long c = count;
     if (c == 0) return 0.0;
     return (totalNanos.sum() / (double) c) / 1_000_000.0;
   }
@@ -139,7 +150,7 @@ public class ProfileRecord {
   }
 
   public void reset() {
-    count.set(0);
+    count = 0;
     totalNanos.reset();
     maxNanos.set(0);
     minNanos.set(Long.MAX_VALUE);

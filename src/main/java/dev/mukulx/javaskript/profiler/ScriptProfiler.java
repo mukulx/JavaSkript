@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -30,18 +29,20 @@ public class ScriptProfiler {
   static final int CALLS_ALWAYS_TIMED = 1000;
   static final int SAMPLE_EVERY = 64;
 
-  private final AtomicBoolean profilingActive = new AtomicBoolean(true);
   // Set while /js profile start is running: every call is timed
   private volatile boolean timeEveryCall;
   private volatile long sessionStartTime = System.currentTimeMillis();
   private volatile long sessionEndTime = 0;
   // Replaced on every reset, which tells meters that their record is no longer part of the session
-  private volatile Object session = new Object();
+  private volatile Session session = new Session();
   private BukkitTask bukkitStopTask = null;
   private Object foliaStopTask = null;
 
-  // scriptKey -> (category:identifier -> ProfileRecord)
-  private final Map<String, Map<String, ProfileRecord>> metrics = new ConcurrentHashMap<>();
+  /** What was recorded since the last reset. */
+  static final class Session {
+    // scriptKey -> (category:identifier -> ProfileRecord)
+    final Map<String, Map<String, ProfileRecord>> metrics = new ConcurrentHashMap<>();
+  }
 
   public ScriptProfiler(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -65,7 +66,6 @@ public class ScriptProfiler {
     sessionStartTime = System.currentTimeMillis();
     sessionEndTime = 0;
     timeEveryCall = true;
-    profilingActive.set(true);
 
     if (sender != null) {
       sender.sendMessage(
@@ -113,8 +113,7 @@ public class ScriptProfiler {
     cancelStopTask();
     sessionEndTime = System.currentTimeMillis();
     timeEveryCall = false;
-    // Keep background profiling active so live metrics never freeze
-    profilingActive.set(true);
+    // Background profiling goes on, so live metrics never freeze
 
     long elapsedMs = getSessionDurationMillis();
     if (sender != null) {
@@ -152,7 +151,7 @@ public class ScriptProfiler {
   }
 
   public boolean isProfilingActive() {
-    return profilingActive.get();
+    return true;
   }
 
   public long getSessionDurationMillis() {
@@ -162,8 +161,7 @@ public class ScriptProfiler {
   }
 
   public void reset() {
-    metrics.clear();
-    session = new Object(); // last, so no meter keeps a record that was just cleared
+    session = new Session();
     sessionStartTime = System.currentTimeMillis();
     sessionEndTime = 0;
   }
@@ -194,7 +192,7 @@ public class ScriptProfiler {
     private final String scriptKey;
     private final String category;
     private final String identifier;
-    private volatile Target target;
+    private volatile ProfileRecord target;
 
     private Meter(String scriptKey, String category, String identifier) {
       this.scriptKey = scriptKey;
@@ -203,9 +201,7 @@ public class ScriptProfiler {
     }
 
     public void record(long durationNanos) {
-      if (profilingActive.get()) {
-        current().record(durationNanos);
-      }
+      current().record(durationNanos);
     }
 
     /**
@@ -215,9 +211,6 @@ public class ScriptProfiler {
      * @return the value to hand to {@link #stop}
      */
     public long start() {
-      if (!profilingActive.get()) {
-        return NOT_TIMED;
-      }
       long call = current().countCall();
       boolean sample = !timeEveryCall && call > CALLS_ALWAYS_TIMED;
       if (sample && call % SAMPLE_EVERY != 0) {
@@ -236,28 +229,28 @@ public class ScriptProfiler {
     }
 
     private ProfileRecord current() {
-      Target current = target;
-      Object now = session;
-      if (current == null || current.session() != now) {
-        current = new Target(now, recordOf(scriptKey, category, identifier));
+      ProfileRecord current = target;
+      Session now = session;
+      if (current == null || current.session != now) {
+        current = recordOf(now, scriptKey, category, identifier);
         target = current;
       }
-      return current.record();
+      return current;
     }
   }
 
   private static final long NOT_TIMED = 0;
 
-  private record Target(Object session, ProfileRecord record) {}
-
   public Meter meter(String scriptKey, String category, String identifier) {
     return new Meter(scriptKey, category, identifier);
   }
 
-  private ProfileRecord recordOf(String scriptKey, String category, String identifier) {
-    return metrics
+  private ProfileRecord recordOf(
+      Session now, String scriptKey, String category, String identifier) {
+    return now.metrics
         .computeIfAbsent(scriptKey, k -> new ConcurrentHashMap<>())
-        .computeIfAbsent(category + ":" + identifier, k -> new ProfileRecord(category, identifier));
+        .computeIfAbsent(
+            category + ":" + identifier, k -> new ProfileRecord(category, identifier, now));
   }
 
   /**
@@ -269,14 +262,11 @@ public class ScriptProfiler {
    * @param durationNanos Nanoseconds elapsed
    */
   public void record(String scriptKey, String category, String identifier, long durationNanos) {
-    if (!profilingActive.get()) {
-      return;
-    }
     if (scriptKey == null || category == null || identifier == null) {
       return;
     }
 
-    recordOf(scriptKey, category, identifier).record(durationNanos);
+    recordOf(session, scriptKey, category, identifier).record(durationNanos);
   }
 
   // ==========================================
@@ -289,13 +279,13 @@ public class ScriptProfiler {
     }
 
     // 1. Direct match
-    if (metrics.containsKey(query)) {
-      return metrics.get(query);
+    if (session.metrics.containsKey(query)) {
+      return session.metrics.get(query);
     }
 
     // 2. Normalize and check fuzzy
     String normalized = normalizeKey(query);
-    for (Map.Entry<String, Map<String, ProfileRecord>> entry : metrics.entrySet()) {
+    for (Map.Entry<String, Map<String, ProfileRecord>> entry : session.metrics.entrySet()) {
       String key = normalizeKey(entry.getKey());
       int lastSlash = key.lastIndexOf('/');
       String simpleName = lastSlash >= 0 ? key.substring(lastSlash + 1) : key;
@@ -315,11 +305,11 @@ public class ScriptProfiler {
     if (query == null || query.isBlank()) {
       return null;
     }
-    if (metrics.containsKey(query)) {
+    if (session.metrics.containsKey(query)) {
       return query;
     }
     String normalized = normalizeKey(query);
-    for (String key : metrics.keySet()) {
+    for (String key : session.metrics.keySet()) {
       String normKey = normalizeKey(key);
       int lastSlash = normKey.lastIndexOf('/');
       String simpleName = lastSlash >= 0 ? normKey.substring(lastSlash + 1) : normKey;
@@ -346,7 +336,7 @@ public class ScriptProfiler {
 
   public long getTotalRecordedCalls() {
     long total = 0;
-    for (Map<String, ProfileRecord> map : metrics.values()) {
+    for (Map<String, ProfileRecord> map : session.metrics.values()) {
       for (ProfileRecord rec : map.values()) {
         total += rec.getCount();
       }
@@ -356,7 +346,7 @@ public class ScriptProfiler {
 
   public long getTotalRecordedNanos() {
     long total = 0;
-    for (Map<String, ProfileRecord> map : metrics.values()) {
+    for (Map<String, ProfileRecord> map : session.metrics.values()) {
       for (ProfileRecord rec : map.values()) {
         total += rec.getTotalNanos();
       }
@@ -365,7 +355,7 @@ public class ScriptProfiler {
   }
 
   public Map<String, Map<String, ProfileRecord>> getAllMetrics() {
-    return Collections.unmodifiableMap(metrics);
+    return Collections.unmodifiableMap(session.metrics);
   }
 
   /**
@@ -374,7 +364,7 @@ public class ScriptProfiler {
   public List<Map.Entry<String, ProfileRecord>> getTopRecords(String category, int limit) {
     List<Map.Entry<String, ProfileRecord>> all = new ArrayList<>();
 
-    for (Map.Entry<String, Map<String, ProfileRecord>> scriptEntry : metrics.entrySet()) {
+    for (Map.Entry<String, Map<String, ProfileRecord>> scriptEntry : session.metrics.entrySet()) {
       String sKey = scriptEntry.getKey();
       for (ProfileRecord record : scriptEntry.getValue().values()) {
         if (category == null || record.getCategory().equalsIgnoreCase(category)) {
@@ -396,7 +386,7 @@ public class ScriptProfiler {
   public List<Map.Entry<String, Long>> getTopScripts(int limit) {
     Map<String, Long> scriptTotals = new HashMap<>();
 
-    for (Map.Entry<String, Map<String, ProfileRecord>> entry : metrics.entrySet()) {
+    for (Map.Entry<String, Map<String, ProfileRecord>> entry : session.metrics.entrySet()) {
       long total = 0;
       for (ProfileRecord rec : entry.getValue().values()) {
         total += rec.getTotalNanos();
@@ -441,7 +431,7 @@ public class ScriptProfiler {
     sb.append("\n");
 
     sb.append("--- DETAILED SCRIPT METRICS ---\n");
-    for (Map.Entry<String, Map<String, ProfileRecord>> entry : metrics.entrySet()) {
+    for (Map.Entry<String, Map<String, ProfileRecord>> entry : session.metrics.entrySet()) {
       sb.append("\n[Script: ").append(entry.getKey()).append("]\n");
       sb.append(
           String.format(
