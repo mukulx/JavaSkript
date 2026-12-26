@@ -1,5 +1,7 @@
 package dev.mukulx.javaskript.script.compiler;
 
+import java.util.List;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -11,7 +13,22 @@ final class SourceScanner {
           "\\bpublic\\s+(?:(?:final|abstract|sealed|non-sealed|strictfp)\\s+)*"
               + "(?:class|record|enum|@?interface)\\s+(\\w+)");
 
+  private static final String NAME = "[\\p{L}_$][\\p{L}\\p{N}_$]*";
+  private static final Pattern WORD = Pattern.compile(NAME);
+  private static final Pattern TYPE =
+      Pattern.compile("\\b(?:class|record|enum|interface)\\s+(" + NAME + ")");
+
   private SourceScanner() {}
+
+  /** Names of all types that are not inside another one. */
+  static List<String> topLevelTypes(String source) {
+    return TYPE.matcher(topLevelCode(source)).results().map(match -> match.group(1)).toList();
+  }
+
+  /** Every name and keyword in code whose comments and literals were blanked. */
+  static List<String> words(String code) {
+    return WORD.matcher(code).results().map(MatchResult::group).toList();
+  }
 
   /** Name of the public top-level type, which javac requires the file to be named after. */
   static String publicTypeName(String source) {

@@ -110,6 +110,139 @@ public class ScriptCompiler {
     return file.getAbsolutePath() + '|' + file.length() + '|' + file.lastModified();
   }
 
+  /** The jars every script is compiled against; the fingerprint changes along with it. */
+  public String baseFingerprint() {
+    getBaseClasspath();
+    return cachedBaseFingerprint;
+  }
+
+  /** A script to compile together with others. */
+  public record Source(String name, String code) {}
+
+  /**
+   * The scripts that can be compiled together without noticing each other. The compiler sees all of
+   * them at once, so a script stays out if another one mentions the name of one of its classes.
+   */
+  public static Set<Source> independent(Collection<Source> sources) {
+    Map<String, Integer> mentions = new HashMap<>();
+    Map<Source, String> codes = new LinkedHashMap<>();
+    for (Source source : sources) {
+      String code = SourceScanner.code(source.code());
+      codes.put(source, code);
+      for (String word : new HashSet<>(SourceScanner.words(code))) {
+        mentions.merge(word, 1, Integer::sum);
+      }
+    }
+    Set<Source> independent = new LinkedHashSet<>();
+    codes.forEach(
+        (source, code) -> {
+          List<String> types = SourceScanner.topLevelTypes(source.code());
+          if (!types.isEmpty()
+              && types.stream().allMatch(type -> mentions.getOrDefault(type, 0) == 1)) {
+            independent.add(source);
+          }
+        });
+    return independent;
+  }
+
+  /**
+   * Compile {@link #independent} scripts in one go, which is much faster because the server's
+   * classes are only read once.
+   *
+   * @return the classes by script name, or null if the scripts have to be compiled one by one
+   */
+  public Map<String, Map<String, byte[]>> compileTogether(
+      List<Source> sources, List<File> dependencyFiles) {
+    File folder = null;
+    try {
+      Files.createDirectories(tempDir.toPath());
+      folder = Files.createTempDirectory(tempDir.toPath(), "batch-").toFile();
+      List<String> targets = new ArrayList<>();
+      Map<String, java.nio.file.Path> outputs = new LinkedHashMap<>();
+      for (Source source : sources) {
+        File input = new File(folder, "in" + outputs.size());
+        File output = new File(folder, "out" + outputs.size());
+        Files.createDirectories(input.toPath());
+        Files.createDirectories(output.toPath());
+        writeSource(input, source.name(), source.code(), dependencyFiles);
+        // Two arguments: the compiler takes "folder[-d output]" apart at the space itself
+        targets.add(input.getAbsolutePath() + "[-d");
+        targets.add(output.getAbsolutePath() + "]");
+        outputs.put(source.name(), output.toPath());
+      }
+      StringWriter errors = new StringWriter();
+      if (!run(targets, null, buildClasspath(dependencyFiles), errors)) {
+        plugin.debug("Compiling " + sources.size() + " scripts together failed:\n" + errors);
+        return null;
+      }
+      Map<String, Map<String, byte[]>> compiled = new HashMap<>();
+      for (Map.Entry<String, java.nio.file.Path> output : outputs.entrySet()) {
+        Map<String, byte[]> classes = readClasses(output.getValue());
+        if (classes.isEmpty()) {
+          return null;
+        }
+        compiled.put(output.getKey(), classes);
+      }
+      return compiled;
+    } catch (Exception e) {
+      plugin.debug("Could not compile scripts together: " + e);
+      return null;
+    } finally {
+      cleanup(folder);
+    }
+  }
+
+  /** Write a script with its missing imports into a folder. */
+  private WrittenSource writeSource(
+      File folder, String scriptName, String sourceCode, List<File> dependencyFiles)
+      throws IOException {
+    String mainClassName = SourceScanner.publicTypeName(sourceCode);
+    if (mainClassName == null) {
+      mainClassName = getClassName(scriptName);
+    }
+    File sourceFile = new File(folder, mainClassName + ".java");
+    String code = SourceScanner.code(sourceCode);
+    String imports = missingImports(scriptName, code, dependencyFiles);
+    int importsAt = AutoImports.position(sourceCode, code);
+    Files.writeString(
+        sourceFile.toPath(),
+        new StringBuilder(sourceCode).insert(importsAt, imports),
+        StandardCharsets.UTF_8);
+    return new WrittenSource(sourceFile, imports);
+  }
+
+  private record WrittenSource(File file, String imports) {}
+
+  private static boolean run(
+      List<String> targets, File outputDir, String classpath, StringWriter errors) {
+    List<String> args = new ArrayList<>(List.of("-21", "-encoding", "UTF-8"));
+    if (outputDir != null) {
+      args.addAll(List.of("-d", outputDir.getAbsolutePath()));
+    }
+    args.addAll(List.of("-classpath", classpath, "-nowarn"));
+    // Scripts have no annotation processors. Without this the compiler searches every plugin
+    // jar for them and would run any it finds.
+    args.add("-proc:none");
+    args.addAll(targets);
+    // Every call builds its own compiler, so calls from several threads do not interfere
+    return BatchCompiler.compile(
+        args.toArray(String[]::new), new PrintWriter(System.out), new PrintWriter(errors), null);
+  }
+
+  private static Map<String, byte[]> readClasses(java.nio.file.Path folder) throws IOException {
+    List<java.nio.file.Path> classFiles;
+    try (java.util.stream.Stream<java.nio.file.Path> stream = Files.walk(folder)) {
+      classFiles = stream.filter(p -> p.toString().endsWith(".class")).toList();
+    }
+    Map<String, byte[]> classes = new HashMap<>();
+    for (java.nio.file.Path classFile : classFiles) {
+      String path = folder.relativize(classFile).toString();
+      String name = path.replace(File.separatorChar, '.').substring(0, path.length() - 6);
+      classes.put(name, Files.readAllBytes(classFile));
+    }
+    return classes;
+  }
+
   private CompileResult compile(
       String scriptName, String sourceCode, List<File> dependencyFiles, boolean report) {
     if (sourceCode == null || sourceCode.trim().isEmpty()) {
@@ -119,58 +252,24 @@ public class ScriptCompiler {
       return CompileResult.failure(List.of(new CompileError(1, "The script is empty", "", "")));
     }
 
-    String mainClassName = SourceScanner.publicTypeName(sourceCode);
-    if (mainClassName == null) {
-      mainClassName = getClassName(scriptName);
-    }
-
-    File sourceFile = null;
-    File outputDir = null;
     File scriptTempDir = null;
 
     try {
-      // Create temporary directories
       // Recreated if someone cleaned the plugin folder while the server was running
       Files.createDirectories(tempDir.toPath());
       scriptTempDir = Files.createTempDirectory(tempDir.toPath(), "compile-").toFile();
-
-      outputDir = new File(scriptTempDir, "output");
+      File outputDir = new File(scriptTempDir, "output");
       outputDir.mkdirs();
 
-      // Write source file
-      sourceFile = new File(scriptTempDir, mainClassName + ".java");
-      String classpath = buildClasspath(dependencyFiles);
-      String code = SourceScanner.code(sourceCode);
-      String imports = missingImports(scriptName, code, dependencyFiles);
-      int importsAt = AutoImports.position(sourceCode, code);
-      Files.writeString(
-          sourceFile.toPath(),
-          new StringBuilder(sourceCode).insert(importsAt, imports),
-          StandardCharsets.UTF_8);
-
-      // Prepare compiler arguments
+      WrittenSource written = writeSource(scriptTempDir, scriptName, sourceCode, dependencyFiles);
+      String imports = written.imports();
       StringWriter errorWriter = new StringWriter();
-      PrintWriter errorPrintWriter = new PrintWriter(errorWriter);
-
-      String[] args = {
-        "-21",
-        "-encoding",
-        "UTF-8",
-        "-d",
-        outputDir.getAbsolutePath(),
-        "-classpath",
-        classpath,
-        "-nowarn",
-        // Scripts have no annotation processors. Without this the compiler searches every plugin
-        // jar for them and would run any it finds.
-        "-proc:none",
-        sourceFile.getAbsolutePath()
-      };
-
-      // Compile
-      // Every call builds its own compiler, so calls from several threads do not interfere
       boolean success =
-          BatchCompiler.compile(args, new PrintWriter(System.out), errorPrintWriter, null);
+          run(
+              List.of(written.file().getAbsolutePath()),
+              outputDir,
+              buildClasspath(dependencyFiles),
+              errorWriter);
 
       if (!success) {
         List<CompileError> errors =
@@ -190,21 +289,7 @@ public class ScriptCompiler {
         return CompileResult.failure(errors);
       }
 
-      // Read all compiled classes from compiler output directory
-      Map<String, byte[]> compiledClasses = new HashMap<>();
-
-      final java.nio.file.Path outputPath = outputDir.toPath();
-      List<java.nio.file.Path> classFiles;
-      try (java.util.stream.Stream<java.nio.file.Path> stream = Files.walk(outputPath)) {
-        classFiles = stream.filter(p -> p.toString().endsWith(".class")).toList();
-      }
-      for (java.nio.file.Path classFile : classFiles) {
-        String relPath = outputPath.relativize(classFile).toString();
-        String className =
-            relPath.replace(File.separatorChar, '.').substring(0, relPath.length() - 6);
-        compiledClasses.put(className, Files.readAllBytes(classFile));
-      }
-
+      Map<String, byte[]> compiledClasses = readClasses(outputDir.toPath());
       if (compiledClasses.isEmpty()) {
         plugin.getLogger().severe("No compiled classes found for script: " + scriptName);
         return CompileResult.failure(List.of());
