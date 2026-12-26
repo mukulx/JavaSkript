@@ -2,35 +2,25 @@
 
 All notable changes to JavaSkript are documented in GitHub Releases.
 
-## [Unreleased]
+## [2.2.0] - 2026-12-26
 
-### Features
-- **Shorter scripts:** Common classes no longer need an `import`, and extending `Script` turns commands, events, tasks, messages and questions into one line each.
-- **Menus:** `Menu` finds its own size, adds pages to long lists, updates live items and has a back button.
-- **Icons in text:** `<icon:diamond>` shows an item, block, mob, potion effect or symbol, and `<icon:head:Name>` a player's face, in chat, dialogs, menus, sidebars and holograms. No resource pack needed.
-- **Dialog forms:** `Form` builds a dialog with icons, items, inputs and buttons in a few lines, with pages, back buttons and input checks that keep what the player typed.
-- **Player data:** `PlayerData.of(player).add("kills", 1)` is saved automatically and shared by all scripts, with rankings (`top`).
-- **Sidebar:** Text on the right side of the screen for each player (`SidebarHelper`), on Folia too.
-- **Errors in chat:** Players with `javaskript.admin` see script errors with file and line (`scripts.error-alerts`).
-- **NPC behavior:** Mannequins can hold conversations with clickable answers (`talk`), look at nearby players (`lookAtPlayers`), patrol or walk to a point (`walk`, `walkTo`), show text above their name (`hologram`), run commands on click (`command`, `consoleCommand`), limit clicks (`clickCooldown`) and be shown to certain players only (`visibleTo`, `hideFrom`).
-- `Hologram.onSpawn` configures the display entities of a hologram each time they spawn.
+### Added
+- **Script base class:** extend `Script` for one-line commands, events, tasks and messages
+- **Auto imports:** common classes no longer need an `import`
+- **Menu API:** `Menu` with pages, live items and back buttons
+- **Form API:** `Form` dialogs with icons, inputs, pages and input checks
+- **PlayerData API:** `PlayerData.of(player).add("kills", 1)`, saved automatically, with rankings
+- **Sidebar API:** per-player sidebars with `SidebarHelper`, on Folia too
+- **Icons in text:** `<icon:diamond>` and `<icon:head:Name>`, no resource pack needed
+- **NPCs:** conversations, walking, patrols, click commands and per-player visibility
+- **Holograms:** `Hologram.onSpawn` to configure display entities
+- **Script errors in chat** for players with `javaskript.admin`
 
-### Performance
-- Scripts are compiled in the background while the server starts. On Folia, compiling no longer stalls the global region.
-- `/js load`, `reload` and `restart` compile in the background before they stop the running scripts, for folders and `all` too.
-
-### Bug Fixes
-- Pressing Esc in a dialog with inputs no longer submits it (`dialog.input` and `notice` with inputs).
-- Dialog buttons run on the player's thread on Folia, and an error in one shows the script line.
-- Dialog text accepts `&` colors like all other text.
-- Mannequins come back and stay clickable after their chunk was unloaded, and one removed while its chunk is unloaded no longer returns.
-- `lookAt` aims from eye to eye instead of tilting the head too far up.
-- `pdc` values set before `spawn()` are kept.
-- Click handlers work on mannequins from `wrap`, and an error in a handler shows the script line.
-- Mannequins and holograms are removed on Folia when their script unloads.
-- Scripts that register advancements can be reloaded; the old advancement stayed in memory and blocked its key.
-- Holograms no longer disappear or stay behind on Folia when they are removed or restored during a teleport.
-- No more warning about the Adventure Examination API on Minecraft 26.x.
+### Fixed
+- Pressing Esc no longer submits a dialog
+- NPCs come back and stay clickable after their chunk unloads
+- Scripts with advancements can be reloaded
+- Holograms and NPCs are removed properly on Folia
 
 ## [2.1.1] - 2026-12-25
 

@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "dev.mukulx"
-version = "2.1.1"
+version = "2.2.0"
 description = "In-memory scripting engine for Paper and Folia"
 
 java {
