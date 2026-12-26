@@ -61,7 +61,7 @@ public class BossBarHelper {
       float progress,
       BossBar.Color color,
       BossBar.Overlay style) {
-    Component message = TextUtil.miniMessage().deserialize(miniMessage);
+    Component message = TextUtil.mini(miniMessage);
     showComponent(player, message, progress, color, style);
   }
 
@@ -189,7 +189,7 @@ public class BossBarHelper {
   public void updateTextMini(Player player, String miniMessage) {
     BossBar bossBar = activeBossBars.get(player.getUniqueId());
     if (bossBar != null) {
-      Component message = TextUtil.miniMessage().deserialize(miniMessage);
+      Component message = TextUtil.mini(miniMessage);
       bossBar.name(message);
     }
   }

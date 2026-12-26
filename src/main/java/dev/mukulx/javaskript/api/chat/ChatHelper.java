@@ -13,7 +13,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
@@ -40,7 +39,6 @@ import org.bukkit.event.Listener;
  */
 public class ChatHelper implements Listener {
 
-  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.builder().character('&').hexColors().build();
   private static final PlainTextComponentSerializer PLAIN_SERIALIZER =
@@ -303,7 +301,7 @@ public class ChatHelper implements Listener {
     Component comp;
     if (input.contains("<") && input.contains(">")) {
       try {
-        comp = MINI_MESSAGE.deserialize(input);
+        comp = TextUtil.mini(input);
       } catch (Exception ignored) {
         comp = LEGACY_AMPERSAND.deserialize(input.replace('§', '&'));
       }

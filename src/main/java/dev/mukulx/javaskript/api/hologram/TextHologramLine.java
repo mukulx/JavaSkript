@@ -3,7 +3,6 @@ package dev.mukulx.javaskript.api.hologram;
 import dev.mukulx.javaskript.util.TextUtil;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.entity.Display;
@@ -14,8 +13,6 @@ import org.joml.Vector3f;
 
 /** A floating text line using modern Paper {@link TextDisplay}. */
 public class TextHologramLine implements HologramLine {
-
-  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
 
   private Component text;
   private Supplier<Component> dynamicSupplier;
@@ -51,7 +48,7 @@ public class TextHologramLine implements HologramLine {
     }
     if (text.contains("<") && text.contains(">")) {
       try {
-        return MINI_MESSAGE.deserialize(text);
+        return TextUtil.mini(text);
       } catch (Exception ignored) {
       }
     }

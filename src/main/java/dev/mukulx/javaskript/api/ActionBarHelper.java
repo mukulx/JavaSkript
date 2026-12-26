@@ -10,7 +10,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -23,14 +22,12 @@ import org.bukkit.scheduler.BukkitTask;
 public class ActionBarHelper {
 
   private final Plugin plugin;
-  private final MiniMessage miniMessage;
   private final Map<UUID, Object> activeTasks; // BukkitTask or ScheduledTask
   // A fresh token per message, so a timed clear only wipes the message it was scheduled for
   private final Map<UUID, Object> lastMessage = new ConcurrentHashMap<>();
 
   public ActionBarHelper(Plugin plugin) {
     this.plugin = plugin;
-    this.miniMessage = TextUtil.miniMessage();
     this.activeTasks = new ConcurrentHashMap<>();
   }
 
@@ -48,7 +45,7 @@ public class ActionBarHelper {
 
   // MiniMessage format
   public void sendMini(Player player, String miniMessageText) {
-    display(player, miniMessage.deserialize(miniMessageText));
+    display(player, TextUtil.mini(miniMessageText));
   }
 
   // Component
@@ -322,7 +319,7 @@ public class ActionBarHelper {
       Component bar = Component.empty();
 
       if (!prefix.isEmpty()) {
-        bar = bar.append(miniMessage.deserialize(prefix));
+        bar = bar.append(TextUtil.mini(prefix));
       }
 
       bar = bar.append(Component.text(symbol.repeat(filled), filledColor));
@@ -334,7 +331,7 @@ public class ActionBarHelper {
       }
 
       if (!suffix.isEmpty()) {
-        bar = bar.append(miniMessage.deserialize(suffix));
+        bar = bar.append(TextUtil.mini(suffix));
       }
 
       return bar;
@@ -400,7 +397,7 @@ public class ActionBarHelper {
       String gradient =
           String.format("<gradient:%s:%s>%s</gradient>", toHex(startColor), toHex(endColor), text);
 
-      Component component = miniMessage.deserialize(gradient);
+      Component component = TextUtil.mini(gradient);
 
       if (bold) component = component.decorate(TextDecoration.BOLD);
       if (italic) component = component.decorate(TextDecoration.ITALIC);

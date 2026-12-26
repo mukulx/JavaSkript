@@ -5,7 +5,6 @@ import dev.mukulx.javaskript.util.TextUtil;
 import java.io.File;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -24,12 +23,10 @@ public class MessageManager {
   private final JavaSkriptPlugin plugin;
   private final File messagesFile;
   private volatile FileConfiguration config;
-  private final MiniMessage miniMessage;
 
   public MessageManager(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
     this.messagesFile = new File(plugin.getDataFolder(), "messages.yml");
-    this.miniMessage = TextUtil.miniMessage();
     load();
   }
 
@@ -141,7 +138,7 @@ public class MessageManager {
       return LegacyComponentSerializer.legacySection().deserialize(message);
     }
     try {
-      return miniMessage.deserialize(message);
+      return TextUtil.mini(message);
     } catch (Exception e) {
       return Component.text(message);
     }

@@ -1,6 +1,9 @@
 package dev.mukulx.javaskript.util;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import dev.mukulx.javaskript.api.Icon;
+import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -18,7 +21,29 @@ public final class TextUtil {
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.builder().character('&').hexColors().build();
 
+  // Scripts send the same few texts over and over, and parsing one takes many microseconds
+  private static final int CACHED_TEXTS = 2000;
+  private static final int LONGEST_CACHED_TEXT = 1000;
+  private static final Cache<String, Component> PARSED =
+      CacheBuilder.newBuilder()
+          .maximumSize(CACHED_TEXTS)
+          .expireAfterAccess(10, TimeUnit.MINUTES)
+          .build();
+
   private TextUtil() {}
+
+  /** Parse MiniMessage. The result of recently used texts is remembered. */
+  public static Component mini(String input) {
+    if (input.length() > LONGEST_CACHED_TEXT) {
+      return MINI_MESSAGE.deserialize(input);
+    }
+    Component parsed = PARSED.getIfPresent(input);
+    if (parsed == null) {
+      parsed = MINI_MESSAGE.deserialize(input);
+      PARSED.put(input, parsed);
+    }
+    return parsed;
+  }
 
   /** MiniMessage with the {@code <icon:...>} tag. */
   public static MiniMessage miniMessage() {
@@ -53,7 +78,7 @@ public final class TextUtil {
     Component comp;
     if (input.contains("<") && input.contains(">")) {
       try {
-        comp = MINI_MESSAGE.deserialize(input);
+        comp = mini(input);
       } catch (Exception ignored) {
         comp = LEGACY_AMPERSAND.deserialize(input.replace('§', '&'));
       }
