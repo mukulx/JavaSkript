@@ -8,9 +8,14 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.TestPlugin;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -133,7 +138,7 @@ class ScriptStorageHelpersTest {
   @Test
   void aListIsSavedAsItWasWhenItWasSet() throws Exception {
     ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
-    List<String> items = new java.util.ArrayList<>(List.of("sword", "bow"));
+    List<String> items = new ArrayList<>(List.of("sword", "bow"));
     config.set("price", 1);
     config.set("items", items);
     items.clear();
@@ -142,6 +147,75 @@ class ScriptStorageHelpersTest {
 
     assertTrue(onDisk().contains("sword"));
     assertTrue(onDisk().contains("price: 1"));
+  }
+
+  @Test
+  void listsAndMapsAreNotTurnedIntoTextOnTheCallingThread() throws Exception {
+    AtomicInteger written = new AtomicInteger();
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    YamlConfiguration counting =
+        new YamlConfiguration() {
+          @Override
+          public String saveToString() {
+            written.incrementAndGet();
+            return super.saveToString();
+          }
+        };
+    config.saveConfig("config.yml", counting);
+    written.set(0);
+
+    config.set("items", List.of("sword"));
+    config.set("prices", Map.of("sword", 5, "nested", List.of(1, 2)));
+    assertEquals(0, written.get());
+
+    config.flush();
+    assertTrue(onDisk().contains("sword: 5"));
+    assertTrue(onDisk().contains("- sword"));
+  }
+
+  @Test
+  void whatWasSetLastIsSaved() throws Exception {
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    List<Object> list = new ArrayList<>(List.of("old"));
+    Map<String, Object> map = new HashMap<>(Map.of("old", 1));
+    config.set("replaced", list);
+    config.set("removed", new ArrayList<>(List.of("old")));
+    config.set("memory", list);
+    config.set("section", map);
+    config.setComments("kept", "A comment");
+    config.set("kept", List.of("kept"));
+    list.clear();
+    map.clear();
+
+    config.set("replaced", 5);
+    config.remove("removed");
+    config.setMemory("memory", "new");
+    config.set("section.child", 2);
+    config.flush();
+
+    ScriptConfig loaded = new ScriptConfig(plugin, "Shop.java");
+    assertEquals(5, loaded.getInt("replaced", 0));
+    assertFalse(loaded.contains("removed"));
+    assertEquals("new", loaded.getString("memory"));
+    assertEquals(2, loaded.getInt("section.child", 0));
+    assertEquals(List.of("kept"), loaded.getStringList("kept"));
+  }
+
+  @Test
+  void commentsSurviveAListThatChangedAfterItWasSet() throws Exception {
+    ScriptConfig config = new ScriptConfig(plugin, "Shop.java");
+    config.set("price", 1);
+    config.setComments("price", "What it costs");
+    config.flush();
+    List<String> items = new ArrayList<>(List.of("sword"));
+    config.set("items", items);
+    items.set(0, "changed");
+
+    config.flush();
+
+    assertTrue(onDisk().contains("# What it costs"));
+    assertTrue(onDisk().contains("sword"));
+    assertFalse(onDisk().contains("changed"));
   }
 
   @Test

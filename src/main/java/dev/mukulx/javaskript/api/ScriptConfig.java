@@ -6,10 +6,12 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.ConcurrentModificationException;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,6 +58,8 @@ public class ScriptConfig {
   private record Unsaved(long version, String text) {}
 
   private final Map<String, Unsaved> unsaved = new HashMap<>(); // guarded by this
+  // Lists and maps as they were when the script set them, by file and path; guarded by this
+  private final Map<String, Map<String, Object>> copies = new HashMap<>();
   private long version; // guarded by this
   private boolean saveQueued; // guarded by this
   // Held only while writing, and never while waiting for "this"
@@ -186,6 +190,7 @@ public class ScriptConfig {
     synchronized (this) {
       configCache.put(normalized, config);
       unsaved.remove(normalized);
+      copies.remove(normalized);
       text = config.saveToString();
       current = ++version;
     }
@@ -196,8 +201,9 @@ public class ScriptConfig {
    * Save a changed configuration in the background, one write for every change made within a short
    * delay.
    *
-   * @param simple whether only a number, text or boolean was changed. Anything else is turned into
-   *     text right away, because the script may go on to change the list or item it passed.
+   * @param simple whether only a number, text or boolean was changed, or a list or map that {@link
+   *     #copies} remembers. Anything else is turned into text right away, because the script may go
+   *     on to change the item it passed.
    */
   private synchronized void saveLater(String fileName, FileConfiguration config, boolean simple) {
     String normalized = normalizeFileName(fileName);
@@ -207,12 +213,96 @@ public class ScriptConfig {
     if (asText && simple) {
       asText = !isPlain(config);
     }
+    if (asText) {
+      copies.remove(normalized); // the text has them already
+    }
     unsaved.put(normalized, new Unsaved(++version, asText ? config.saveToString() : null));
     UNSAVED.add(this);
+    queueSave();
+  }
+
+  private void queueSave() { // guarded by this
     if (!saveQueued) {
       saveQueued = true;
       CompletableFuture.delayedExecutor(SAVE_DELAY_MILLIS, TimeUnit.MILLISECONDS)
           .execute(this::flush);
+    }
+  }
+
+  /** Forget the copies that a new value at this path replaces. */
+  private void dropCopies(String normalized, String path, char separator) {
+    Map<String, Object> kept = copies.get(normalized);
+    if (kept != null) {
+      kept.keySet()
+          .removeIf(
+              each ->
+                  each.equals(path)
+                      || each.startsWith(path + separator)
+                      || path.startsWith(each + separator));
+    }
+  }
+
+  /** Whether this is a list or map of nothing but text, numbers, booleans, lists and maps. */
+  private static boolean isCopyable(Object value, int depth) {
+    if (depth > 20) {
+      return false; // possibly a list that contains itself
+    }
+    if (value instanceof Map<?, ?> map) {
+      return map.entrySet().stream()
+          .allMatch(
+              each ->
+                  isSimple(each.getKey())
+                      && (isSimple(each.getValue()) || isCopyable(each.getValue(), depth + 1)));
+    }
+    return value instanceof List<?> values
+        && values.stream().allMatch(each -> isSimple(each) || isCopyable(each, depth + 1));
+  }
+
+  /** A copy that the script cannot change anymore. */
+  private static Object copy(Object value) {
+    if (value instanceof Map<?, ?> map) {
+      Map<Object, Object> copy = new LinkedHashMap<>();
+      map.forEach((key, each) -> copy.put(key, copy(each)));
+      return copy;
+    }
+    if (value instanceof List<?> values) {
+      List<Object> copy = new ArrayList<>(values.size());
+      values.forEach(each -> copy.add(copy(each)));
+      return copy;
+    }
+    return value;
+  }
+
+  /**
+   * The text of a config with lists and maps as they were when they were set, even if the script
+   * has gone on changing them since.
+   */
+  private static String toText(FileConfiguration config, Map<String, Object> copies)
+      throws InvalidConfigurationException {
+    String text = toText(config);
+    // Compared afterwards, so a change made while the text was written is noticed as well
+    Map<String, Object> changed = new LinkedHashMap<>();
+    copies.forEach(
+        (path, copy) -> {
+          if (!isUnchanged(config.get(path), copy)) {
+            changed.put(path, copy);
+          }
+        });
+    if (changed.isEmpty()) {
+      return text;
+    }
+    YamlConfiguration then = new YamlConfiguration();
+    then.options().pathSeparator(config.options().pathSeparator()).parseComments(true);
+    then.loadFromString(text);
+    changed.forEach(then::set);
+    return then.saveToString();
+  }
+
+  private static boolean isUnchanged(Object value, Object copy) {
+    try {
+      return copy.equals(value);
+    } catch (ConcurrentModificationException e) {
+      return false;
     }
   }
 
@@ -245,6 +335,7 @@ public class ScriptConfig {
   /** Write every change that is still waiting for its background save. */
   public void flush() {
     Map<String, Unsaved> changes = new HashMap<>();
+    Map<String, Unsaved> again = new HashMap<>();
     synchronized (this) {
       saveQueued = false;
       UNSAVED.remove(this);
@@ -256,13 +347,36 @@ public class ScriptConfig {
           if (config == null) {
             continue; // dropped by a reload on another thread
           }
-          text = toText(config);
+          try {
+            text = toTextAsSet(entry.getKey(), config);
+          } catch (ConcurrentModificationException e) {
+            again.put(entry.getKey(), change); // a script keeps changing a list right now
+            continue;
+          }
         }
         changes.put(entry.getKey(), new Unsaved(change.version(), text));
       }
       unsaved.clear();
+      unsaved.putAll(again);
+      copies.keySet().retainAll(again.keySet());
+      if (!again.isEmpty()) {
+        UNSAVED.add(this);
+        queueSave();
+      }
     }
     changes.forEach((file, change) -> write(file, change.text(), change.version()));
+  }
+
+  private String toTextAsSet(String normalized, FileConfiguration config) {
+    Map<String, Object> kept = copies.get(normalized);
+    if (kept != null && !kept.isEmpty()) {
+      try {
+        return toText(config, kept);
+      } catch (InvalidConfigurationException e) {
+        plugin.debug("Saving the current lists of " + normalized + ": " + e.getMessage());
+      }
+    }
+    return toText(config);
   }
 
   private static String toText(FileConfiguration config) {
@@ -765,7 +879,13 @@ public class ScriptConfig {
     FileConfiguration config = getConfig(fileName);
     synchronized (this) {
       config.set(path, value);
-      saveLater(fileName, config, isSimple(value));
+      String normalized = normalizeFileName(fileName);
+      dropCopies(normalized, path, config.options().pathSeparator());
+      boolean copyable = isCopyable(value, 0);
+      if (copyable) {
+        copies.computeIfAbsent(normalized, key -> new LinkedHashMap<>()).put(path, copy(value));
+      }
+      saveLater(fileName, config, copyable || isSimple(value));
     }
   }
 
@@ -778,6 +898,7 @@ public class ScriptConfig {
     FileConfiguration config = getConfig(fileName);
     synchronized (this) {
       config.set(path, value);
+      dropCopies(normalizeFileName(fileName), path, config.options().pathSeparator());
     }
   }
 
@@ -791,6 +912,7 @@ public class ScriptConfig {
     synchronized (this) {
       if (config.contains(path)) {
         config.set(path, null);
+        dropCopies(normalizeFileName(fileName), path, config.options().pathSeparator());
         saveLater(fileName, config, true);
       }
     }
@@ -819,6 +941,7 @@ public class ScriptConfig {
     synchronized (this) {
       configCache.remove(normalized);
       unsaved.remove(normalized);
+      copies.remove(normalized);
       current = ++version;
     }
     synchronized (diskLock) {
