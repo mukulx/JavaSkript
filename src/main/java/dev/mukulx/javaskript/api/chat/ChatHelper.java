@@ -12,8 +12,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
@@ -39,8 +37,6 @@ import org.bukkit.event.Listener;
  */
 public class ChatHelper implements Listener {
 
-  private static final LegacyComponentSerializer LEGACY_AMPERSAND =
-      LegacyComponentSerializer.builder().character('&').hexColors().build();
   private static final PlainTextComponentSerializer PLAIN_SERIALIZER =
       PlainTextComponentSerializer.plainText();
 
@@ -291,28 +287,7 @@ public class ChatHelper implements Listener {
 
   /** Parse text into Adventure Component with default italics disabled. */
   public Component parse(String input) {
-    if (input == null || input.isEmpty()) return Component.empty();
-
-    // Fast-path: return plain text component immediately if no formatting tags present
-    if (!input.contains("<") && !input.contains("&") && !input.contains("§")) {
-      return Component.text(input).decoration(TextDecoration.ITALIC, false);
-    }
-
-    Component comp;
-    if (input.contains("<") && input.contains(">")) {
-      try {
-        comp = TextUtil.mini(input);
-      } catch (Exception ignored) {
-        comp = LEGACY_AMPERSAND.deserialize(input.replace('§', '&'));
-      }
-    } else {
-      comp = LEGACY_AMPERSAND.deserialize(input.replace('§', '&'));
-    }
-
-    if (!comp.hasDecoration(TextDecoration.ITALIC)) {
-      comp = comp.decoration(TextDecoration.ITALIC, false);
-    }
-    return comp;
+    return TextUtil.parse(input);
   }
 
   // ==========================================

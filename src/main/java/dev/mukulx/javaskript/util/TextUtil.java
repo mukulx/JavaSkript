@@ -1,9 +1,7 @@
 package dev.mukulx.javaskript.util;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
 import dev.mukulx.javaskript.api.Icon;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -22,27 +20,54 @@ public final class TextUtil {
       LegacyComponentSerializer.builder().character('&').hexColors().build();
 
   // Scripts send the same few texts over and over, and parsing one takes many microseconds
-  private static final int CACHED_TEXTS = 2000;
-  private static final int LONGEST_CACHED_TEXT = 1000;
-  private static final Cache<String, Component> PARSED =
-      CacheBuilder.newBuilder()
-          .maximumSize(CACHED_TEXTS)
-          .expireAfterAccess(10, TimeUnit.MINUTES)
-          .build();
+  private static final Remembered MINI = new Remembered(MINI_MESSAGE::deserialize);
+  private static final Remembered FORMATTED = new Remembered(TextUtil::format);
+
+  /**
+   * Recently parsed texts. Each text has two possible places, and a new one pushes the older one
+   * out. Threads may overwrite each other, which only means that a text is parsed again.
+   */
+  private static final class Remembered {
+    private static final int PLACES = 2048; // a power of two
+    private static final int LONGEST = 1000;
+
+    private record Entry(String text, Component parsed) {}
+
+    private final Entry[] entries = new Entry[PLACES];
+    private final Function<String, Component> parser;
+
+    Remembered(Function<String, Component> parser) {
+      this.parser = parser;
+    }
+
+    Component get(String text) {
+      if (text.length() > LONGEST) {
+        return parser.apply(text);
+      }
+      int hash = text.hashCode();
+      int place = (hash ^ hash >>> 16) & PLACES - 1;
+      Entry entry = entries[place];
+      if (entry != null && entry.text.equals(text)) {
+        return entry.parsed;
+      }
+      Entry older = entries[place ^ 1];
+      if (older != null && older.text.equals(text)) {
+        return older.parsed;
+      }
+      Component parsed = parser.apply(text);
+      if (entry != null) {
+        entries[place ^ 1] = entry;
+      }
+      entries[place] = new Entry(text, parsed);
+      return parsed;
+    }
+  }
 
   private TextUtil() {}
 
   /** Parse MiniMessage. The result of recently used texts is remembered. */
   public static Component mini(String input) {
-    if (input.length() > LONGEST_CACHED_TEXT) {
-      return MINI_MESSAGE.deserialize(input);
-    }
-    Component parsed = PARSED.getIfPresent(input);
-    if (parsed == null) {
-      parsed = MINI_MESSAGE.deserialize(input);
-      PARSED.put(input, parsed);
-    }
-    return parsed;
+    return MINI.get(input);
   }
 
   /** MiniMessage with the {@code <icon:...>} tag. */
@@ -75,10 +100,14 @@ public final class TextUtil {
       return Component.text(input).decoration(TextDecoration.ITALIC, false);
     }
 
+    return FORMATTED.get(input);
+  }
+
+  private static Component format(String input) {
     Component comp;
     if (input.contains("<") && input.contains(">")) {
       try {
-        comp = mini(input);
+        comp = MINI_MESSAGE.deserialize(input);
       } catch (Exception ignored) {
         comp = LEGACY_AMPERSAND.deserialize(input.replace('§', '&'));
       }
