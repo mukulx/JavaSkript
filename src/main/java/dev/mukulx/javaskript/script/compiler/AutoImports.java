@@ -86,8 +86,8 @@ final class AutoImports {
   // Whether a package or type that was imported with a wildcard has a type of this name
   private final Map<String, Boolean> provided = new ConcurrentHashMap<>();
 
-  AutoImports(String classpath) throws IOException {
-    this.classpath = classpath;
+  AutoImports(String classpath, String more) throws IOException {
+    this.classpath = classpath + File.pathSeparator + more;
     this.known = index(classpath);
   }
 

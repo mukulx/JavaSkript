@@ -213,7 +213,22 @@ public class ScriptCompiler {
 
   private record WrittenSource(File file, String imports) {}
 
-  private static boolean run(
+  private boolean run(List<String> targets, File outputDir, String classpath, StringWriter errors) {
+    if (runOnce(targets, outputDir, classpath, errors)) {
+      return true;
+    }
+    // The errors name the package of a class that was not found, or say that a method of the
+    // server's API "refers to the missing type"
+    String report = errors.toString();
+    if (!report.contains("missing type")
+        && MORE_LIBRARIES.keySet().stream().noneMatch(report::contains)) {
+      return false;
+    }
+    errors.getBuffer().setLength(0);
+    return runOnce(targets, outputDir, classpath + File.pathSeparator + moreLibraries(), errors);
+  }
+
+  private static boolean runOnce(
       List<String> targets, File outputDir, String classpath, StringWriter errors) {
     List<String> args = new ArrayList<>(List.of("-21", "-encoding", "UTF-8"));
     if (outputDir != null) {
@@ -338,7 +353,7 @@ public class ScriptCompiler {
   private synchronized AutoImports autoImports() throws IOException {
     String classpath = getBaseClasspath();
     if (autoImports == null || !classpath.equals(autoImportsClasspath)) {
-      autoImports = new AutoImports(classpath);
+      autoImports = new AutoImports(classpath, moreLibraries());
       autoImportsClasspath = classpath;
     }
     return autoImports;
@@ -359,6 +374,43 @@ public class ScriptCompiler {
       name = name.substring(0, name.length() - 5);
     }
     return name;
+  }
+
+  // Further libraries that belong to the API of the server, by package, with one class of each.
+  // Few scripts need them and opening them takes as long as compiling a small script.
+  private static final Map<String, String> MORE_LIBRARIES =
+      Map.of(
+          "net.kyori.adventure.text.serializer.plain", "PlainTextComponentSerializer",
+          "net.kyori.adventure.text.serializer.legacy", "LegacyComponentSerializer",
+          "net.kyori.adventure.text.serializer.json", "JSONComponentSerializer",
+          "net.kyori.adventure.text.logger.slf4j", "ComponentLogger",
+          "org.joml", "Vector3f",
+          "com.mojang.brigadier", "CommandDispatcher",
+          "org.slf4j", "Logger",
+          "org.apache.logging.log4j", "Logger",
+          "org.yaml.snakeyaml", "Yaml",
+          "it.unimi.dsi.fastutil", "Hash");
+  private volatile String moreLibraries;
+
+  private String moreLibraries() {
+    String found = moreLibraries;
+    if (found == null) {
+      Set<String> entries = new LinkedHashSet<>();
+      MORE_LIBRARIES.forEach(
+          (from, type) -> {
+            try {
+              addToClasspath(
+                  entries,
+                  Class.forName(
+                      from + '.' + type, false, org.bukkit.Bukkit.class.getClassLoader()));
+            } catch (ClassNotFoundException | LinkageError e) {
+              // Not part of this version of the server
+            }
+          });
+      found = String.join(File.pathSeparator, entries);
+      moreLibraries = found;
+    }
+    return found;
   }
 
   // Rebuilt whenever the set of loaded plugins changes, so plugins that load after the first
