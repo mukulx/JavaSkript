@@ -25,7 +25,7 @@ public class DatabaseHelper {
   private final String scriptName;
   private Connection connection;
   private boolean closed; // guarded by this
-  // Statements that are used again, without preparing them each time; guarded by this
+  // Queries that are used again, without preparing them each time; guarded by this
   private static final int KEPT_STATEMENTS = 32;
   private final Map<String, PreparedStatement> statements =
       new LinkedHashMap<>(16, 0.75f, true) {
@@ -157,20 +157,13 @@ public class DatabaseHelper {
       return -1;
     }
 
-    boolean kept = CHANGES_ROWS.matcher(sql).lookingAt();
-    if (!kept) {
+    if (!CHANGES_ROWS.matcher(sql).lookingAt()) {
       forgetStatements(); // they may use the table that this one alters
     }
-    try {
-      PreparedStatement stmt = prepare(sql, kept);
-      try {
-        setParameters(stmt, params);
-        return stmt.executeUpdate();
-      } finally {
-        release(sql, stmt, kept);
-      }
+    try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+      setParameters(stmt, params);
+      return stmt.executeUpdate();
     } catch (SQLException e) {
-      forget(sql);
       plugin
           .getLogger()
           .log(Level.SEVERE, "[" + scriptName + "] Error executing update: " + sql, e);
