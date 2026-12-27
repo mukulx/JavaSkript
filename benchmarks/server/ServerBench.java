@@ -240,6 +240,9 @@ public class ServerBench extends Script {
           }
         });
     int[] number = {0};
+    for (int i = 0; i < 300_000; i++) { // Java needs this long to settle on its final speed here
+      hits += TextUtil.parse("<gold>Coins: <white>" + number[0]++).children().size();
+    }
     bench(
         "text, changing MiniMessage",
         5_000,
