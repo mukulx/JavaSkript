@@ -23,7 +23,8 @@ public class ActionBarHelper {
 
   private final Plugin plugin;
   private final Map<UUID, Object> activeTasks; // BukkitTask or ScheduledTask
-  // A fresh token per message, so a timed clear only wipes the message it was scheduled for
+  // Set while a timed clear waits, so that it only wipes the message it was scheduled for. The
+  // next message removes it, so nothing stays here of players who left.
   private final Map<UUID, Object> lastMessage = new ConcurrentHashMap<>();
 
   public ActionBarHelper(Plugin plugin) {
@@ -170,7 +171,9 @@ public class ActionBarHelper {
   }
 
   private void display(Player player, Component component) {
-    lastMessage.put(player.getUniqueId(), new Object());
+    if (!lastMessage.isEmpty()) {
+      lastMessage.remove(player.getUniqueId());
+    }
     player.sendActionBar(component);
   }
 
@@ -180,8 +183,8 @@ public class ActionBarHelper {
    */
   private void clearLater(Player player, long delayTicks) {
     UUID uuid = player.getUniqueId();
-    Object message = lastMessage.get(uuid);
-    if (message == null) return;
+    Object message = new Object();
+    lastMessage.put(uuid, message);
     scheduleTask(
         player,
         () -> {
