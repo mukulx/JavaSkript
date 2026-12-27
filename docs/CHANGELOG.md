@@ -7,6 +7,10 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 ### Added
 - **Particles:** `particle(player, "dust red size:2 circle:2")` shows every particle of 1.21.11 to 26.4.1 with all its options, as shapes and as effects that run, follow players and can be changed or removed at any time
 - `ScriptScheduler`: tasks at a location or entity that repeat, for Folia
+- **Resource packs are merged into one**, so scripts no longer hide each other's files. `/js pack conflicts` shows where packs disagree and `/js pack use` picks one. `.separate()` or `merge: false` sends packs on their own as before
+- **Text effects:** `<fx:rainbow>`, `wave`, `shake`, `pulse`, `shimmer` and your own in a line of GLSL, for 1.21.11, 26.3 and 26.4.1
+- **Resource pack builder:** `<glyph:name>` pictures in text, replaced and animated textures, shaders per game version
+- **Addons:** `AddonContext` removes everything an addon added; addons can depend on each other and ask for a JavaSkript version
 
 ### Performance
 - `/js reload`, `/js load` and `/js restart` for all scripts are spread over several ticks instead of freezing the server
@@ -17,6 +21,9 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - Repeated MiniMessage texts are parsed once
 
 ### Fixed
+- A resource pack registered while players are online no longer ends up above packs with a higher priority, and optional packs no longer always cover required ones
+- Injectors of an addon are removed with it, addons are removed when their plugin is disabled, and errors in injectors are logged
+- An addon that fails to start is no longer listed, and two addons can no longer replace each other by using the same name
 - Unloading a script without advancements no longer resends all resources to every player
 - `onExpire` of an event subscription no longer runs when the script is reloaded or unloaded
 - `ExtraInventory` example: items could be lost when the script was reloaded or the database failed. **Replace your copy if you use it**
@@ -24,6 +31,7 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - `PermissionExample`, `PlaceholderExample` and `SchedulerExample` do their setup when they are loaded later, not only at server start
 
 ### Changed
+- `PlayerResourcePackStatusEvent#getID()` is the id of the merged pack; use `resourcePacks.isLoaded(player, pack)` to ask about one pack
 - All bundled examples extend `Script` and are about a third of their old size. Some of their commands changed; example files already on a server stay as they are
 
 ## [2.2.0] - 2026-12-26

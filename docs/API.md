@@ -2714,8 +2714,8 @@ External plugins can register themselves as formal JavaSkript addons with metada
 
 ```java
 import dev.mukulx.javaskript.JavaSkript;
+import dev.mukulx.javaskript.api.addon.AddonContext;
 import dev.mukulx.javaskript.api.addon.JavaSkriptAddon;
-import dev.mukulx.javaskript.api.JavaSkriptAPI;
 
 public class MyDiscordBridgeAddon implements JavaSkriptAddon {
 
@@ -2740,13 +2740,11 @@ public class MyDiscordBridgeAddon implements JavaSkriptAddon {
     }
 
     @Override
-    public void onEnable(JavaSkriptAPI api) {
-        // Register custom field injectors or services
-    }
-
-    @Override
-    public void onDisable(JavaSkriptAPI api) {
-        // Cleanup resources
+    public void onEnable(AddonContext context) {
+        // Everything added through the context is removed when the addon goes
+        context.inject(DiscordService.class, (script, type, name) -> new DiscordService());
+        context.resourcePack("main").texture("gui/badge", png).register();
+        context.onDisable(() -> bot.shutdown());
     }
 }
 
@@ -2755,6 +2753,11 @@ JavaSkript.registerAddon(new MyDiscordBridgeAddon());
 ```
 
 Registered addons are visible in-game via `/js addons`.
+
+- An addon is unregistered when its plugin is disabled, together with its injectors and resource packs. Injectors registered with `JavaSkript.registerInjector` go when the plugin they come from is disabled.
+- `getDependencies()` returns the names of addons that must be enabled first; the addon waits for them. `getMinimumVersion()` returns the oldest JavaSkript version it works with.
+- An addon that throws in `onEnable` is not registered, and a second addon cannot use a name that is taken. Both are logged.
+- The older `onEnable(JavaSkriptAPI)` and `onDisable(JavaSkriptAPI)` still work.
 
 ### 3. Custom Field Injectors
 
@@ -3495,6 +3498,8 @@ modules:
     port: 8163           # HTTP port packs are downloaded from; open it in your firewall
     bind-address: ""     # empty = all interfaces
     public-address: ""   # empty = the address players joined with
+    merge: true          # one pack out of all; false = send each pack on its own
+    conflicts: last      # packs of the same priority differ in a file: last (by name) | none
     required: false      # default for packs that do not say
     prompt: "<gray>This server uses a resource pack for its custom content.</gray>"
 ```
@@ -3509,7 +3514,7 @@ modules:
 // In scripts: injected, and every pack is removed when the script unloads
 private ResourcePackHelper resourcePacks;
 
-// In plugins and addons: unregister your packs yourself in onDisable()
+// In plugins: removed when the plugin is disabled
 ResourcePacks.builder(myPlugin, "main")...register();
 ResourcePacks.unregister("MyPlugin:main");
 ```
@@ -3566,13 +3571,52 @@ pack.playSound(player, "boom", 1f, 1f);                   // or "<namespace>:boo
 ```
 Sources can be combined: start from `.folder(...)` or `.zip(...)` and add or replace files on top. A `pack.mcmeta` is generated unless the pack has one.
 
-### 5. Builder Options
+### 5. Pictures in Text, Replaced and Animated Textures
+```java
+ResourcePack ui = resourcePacks.create("ui")
+    .glyph("coin", Path.of("ui/coin.png"), 8)               // 8 text pixels high
+    .replaceTexture("item/diamond", Path.of("ui/gem.png"))  // a texture of the game
+    .animatedItemModel("fire", Path.of("ui/fire.png"), 2)   // square frames below each other, 2 ticks each
+    .register();
+
+send(player, "<glyph:coin> 250 coins");                     // or ui.glyph("coin")
+```
+`<glyph:name>` works in all text JavaSkript parses. If two packs have a glyph with that name, use `<glyph:namespace:name>`.
+
+### 6. Text Effects (Core Shaders)
+```java
+resourcePacks.create("effects")
+    .textEffects()                                          // rainbow, wave, shake, pulse, shimmer
+    .textEffect("fire", "color.rgb = vec3(1.0, 0.5 + 0.4 * sin(position.x - time * 8.0), 0.1);")
+    .textEffect("jump", "", "offset.y -= abs(sin(time * 4.0 + letter)) * 3.0;")
+    .register();
+
+send(player, "<fx:rainbow>Hello</fx> <fx:wave:red>there</fx>");
+```
+An effect is a few GLSL statements: the first part changes `vec4 color`, the second `vec2 offset` (in text pixels). Both can read `vec2 position`, `float time` (seconds), `hsv(vec3)` and `random(float)`; the second also `float letter`.
+
+- Effects of all scripts are put into one shader, so they work next to each other.
+- The color after the name is rounded to one of 64 (each channel 0, 85, 170 or 255); all chat colors are exact. A color tag inside of `<fx>` turns the effect off for that part.
+- Effects are made for 1.21.11, 26.3 and 26.4.1. On other versions, or without the pack, the text has its plain color. Mods that replace the game's renderer may ignore them, so use them only as decoration.
+- JavaSkript catches missing brackets and semicolons, but only the game can compile GLSL. **A shader with an error can make the client drop the server's packs, so try every own effect in the game first.**
+
+### 7. Own Shaders
+```java
+resourcePacks.create("shaders")
+    .shader("core/entity.fsh", Path.of("shaders/entity_1.21.11.fsh"), 75, 75)  // only 1.21.11
+    .shader("core/entity.fsh", Path.of("shaders/entity_26.4.fsh"), 104, 104)   // only 26.4.1
+    .register();
+```
+Paths are below `assets/minecraft/shaders`. The numbers are the pack formats the file is for: 75 is 1.21.11, 97 is 26.3 and 104 is 26.4.1. Start from the game's own file of that version. Own text shaders (`core/text`, `core/rendertype_text`) cannot be combined with text effects; that shows up as the conflict `text-shaders`.
+
+### 8. Builder Options
 
 | Method | Purpose |
 |---|---|
 | `description(text)` | Text in the client's pack list |
 | `namespace(ns)` | Namespace for textures, models and sounds; defaults to the script name. Call it first |
-| `priority(n)` | Higher priority packs are applied on top and win when two packs change the same file |
+| `priority(n)` | Higher priority packs win when two packs change the same file |
+| `separate()` | Send the pack on its own instead of merging it; good for a big pack that rarely changes |
 | `required(bool)` | Players must accept it or are disconnected; defaults to `required` in config.yml |
 | `packFormat(min, max)` | Pack format range; defaults to 75 (1.21.11). Raise `max` for newer clients |
 | `onLoaded(player -> ...)` | Runs when a player has applied the pack |
@@ -3580,22 +3624,31 @@ Sources can be combined: start from `.folder(...)` or `.zip(...)` and add or rep
 
 `register()` validates everything and throws `IllegalArgumentException` with a clear message for a bad name, a path outside the pack, a file that is not a PNG or OGG, invalid JSON, or a pack over the client's 250 MiB limit.
 
-### 6. Player State
+### 9. Player State
 ```java
 resourcePacks.isLoaded(player, pack);   // true once applied
 resourcePacks.getStatus(player, pack);  // last PlayerResourcePackStatusEvent.Status
 resourcePacks.resend(player);           // send every pack again, e.g. after declining
 ```
-`PlayerResourcePackStatusEvent#getID()` equals `pack.getUniqueId()`.
+### 10. Several Scripts, One Pack
+JavaSkript merges the packs of all scripts, plugins and addons into one. Players download it again when any of them changes; mark big packs with `.separate()` to keep them out of it. Packs from a URL are always sent on their own.
 
-### 7. Several Scripts, Several Packs
-- Each pack is sent on its own, so packs from different scripts never overwrite each other's files unless they use the same namespace and path. Use `priority` when two packs change the same vanilla file on purpose.
-- If some packs are required and others are not, required ones are sent in one prompt and optional ones in a second.
-- Pack ids are `<owner>:<name>`, so two scripts may both name a pack `main`.
-- When a script reloads, its packs stay on players for two seconds. If it registers them again unchanged, nobody downloads anything; if they changed, players get the new version.
-- When a script unloads for good, its packs are removed from online players.
+- Language files, `sounds.json`, fonts and atlases are combined. Identical files are fine.
+- When packs differ in any other file, your choice wins, then the higher priority. With the same priority the last pack by name is used and the console warns about it, or none with `conflicts: none`.
 
----
+| Command | Purpose |
+|---|---|
+| `/js pack` | List the packs |
+| `/js pack conflicts` | Files that packs disagree on, and which pack is used. Click a pack to pick it |
+| `/js pack use <file> <pack>` | Always use this pack's file. Saved in `pack-choices.yml` |
+| `/js pack reset <file>` | Forget the choice |
+
+`ResourcePacks.getConflicts()` gives plugins the same list. With `merge: false` every pack is sent on its own, and the one on top hides the files of the others without a warning.
+
+- Pack ids are `<owner>:<name>`, e.g. `Weapons.java:main`, so two scripts may both name a pack `main`.
+- The merged pack is required if one of its packs is.
+- `onLoaded` and `onFailed` run for a pack when it is new to the player or changed, not when another script's pack changes.
+- When a script reloads and registers its packs again unchanged within two seconds, nobody downloads anything. When it unloads for good, its files are taken out of the pack.
 
 ## Best Practices
 

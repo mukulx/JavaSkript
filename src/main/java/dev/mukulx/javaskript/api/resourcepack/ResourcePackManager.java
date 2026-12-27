@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api.resourcepack;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
+import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -11,19 +12,26 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -32,14 +40,17 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.plugin.Plugin;
 
 /**
  * Keeps every registered resource pack, hosts the generated ones over HTTP and sends them to
  * players. Scripts use their own {@link ResourcePackHelper}; plugins and addons use {@link
  * ResourcePacks}.
  *
- * <p>Each pack is sent separately, so several scripts can each ship their own pack and players
- * receive all of them in one prompt. The HTTP server only starts once a pack needs hosting.
+ * <p>Packs are merged into one, so scripts can each ship their own without hiding each other's
+ * files. Packs hosted elsewhere and packs marked {@link ResourcePackBuilder#separate} are sent on
+ * their own. The HTTP server only starts once a pack needs hosting.
  */
 public final class ResourcePackManager implements Listener {
 
@@ -48,6 +59,14 @@ public final class ResourcePackManager implements Listener {
 
   /** How long a reloading script has to register its pack again before players lose it. */
   private static final long RELEASE_DELAY_TICKS = 40L;
+
+  /** Packs registered shortly after each other, e.g. at startup, are merged once. */
+  private static final long MERGE_DELAY_TICKS = 10L;
+
+  /** Players who were just told to download an old version can still finish. */
+  private static final long RETIRE_DELAY_TICKS = 1200L;
+
+  private static final String MERGED_ID = "javaskript:merged";
 
   private static final Pattern SHA1 = Pattern.compile("[0-9a-f]{40}");
   private static final Set<Status> FAILURES =
@@ -58,10 +77,20 @@ public final class ResourcePackManager implements Listener {
   private final Map<String, ResourcePack> packs = new ConcurrentHashMap<>();
   private final Map<String, Object> pendingRemovals = new ConcurrentHashMap<>();
   private final Map<UUID, Map<UUID, Status>> statuses = new ConcurrentHashMap<>();
+  private final Map<UUID, Map<String, String>> loadedParts = new ConcurrentHashMap<>();
+  private final Map<String, Plugin> pluginPacks = new ConcurrentHashMap<>();
+  private final File choicesFile;
+  private final Map<String, String> choices = new ConcurrentHashMap<>();
   private volatile Settings settings;
+  private volatile Merged merged; // null while no pack is merged
+  private volatile List<ResourcePack> outgoing = List.of(); // what players get, bottom first
+  private Object pendingMerge; // guarded by this
   private PackHttpServer server; // guarded by this
   private boolean serverFailed; // guarded by this; retried after a reload
   private volatile boolean warnedNoAddress;
+
+  /** The merged pack, with the hash of each pack in it by id. */
+  record Merged(ResourcePack pack, Map<String, String> parts, List<PackConflict> conflicts) {}
 
   private record Settings(
       boolean enabled,
@@ -69,13 +98,17 @@ public final class ResourcePackManager implements Listener {
       String bindAddress,
       String publicAddress,
       boolean required,
-      String prompt) {}
+      String prompt,
+      boolean merge,
+      boolean leaveOutTies) {}
 
   public ResourcePackManager(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
     this.folder = plugin.getDataFolder().toPath().resolve("resourcepacks");
     this.folder.toFile().mkdirs();
     this.settings = readSettings();
+    this.choicesFile = new File(plugin.getDataFolder(), "pack-choices.yml");
+    loadChoices();
   }
 
   /** {@code plugins/JavaSkript/resourcepacks/}, where relative pack paths are resolved. */
@@ -93,8 +126,8 @@ public final class ResourcePackManager implements Listener {
   }
 
   /**
-   * Start building a pack. Plugins and addons must {@link #unregister} it themselves when they
-   * disable; scripts should use their injected {@link ResourcePackHelper}, which does it for them.
+   * Start building a pack that stays until {@link #unregister} is called. Plugins should use {@link
+   * ResourcePacks} and scripts their injected {@link ResourcePackHelper}, which remove it for them.
    *
    * @param owner who the pack belongs to; also its default namespace
    */
@@ -125,7 +158,10 @@ public final class ResourcePackManager implements Listener {
             priority,
             required,
             null,
-            null);
+            null,
+            true,
+            Set.of(),
+            List.of());
     register(pack);
     return pack;
   }
@@ -143,41 +179,310 @@ public final class ResourcePackManager implements Listener {
   }
 
   synchronized void register(ResourcePack pack) {
-    Object pending = pendingRemovals.remove(pack.getId());
+    pendingRemovals.remove(pack.getId());
     ResourcePack old = packs.put(pack.getId(), pack);
-    if (pack.data() != null && server != null) {
-      server.publish(pack.getHash(), pack.data());
-    }
-    if (old != null && !old.getHash().equals(pack.getHash())) {
-      retireIfUnused(old);
-    }
+    PackText.use(getAll());
     plugin.debug("Registered resource pack " + pack.getId() + " (" + pack.getHash() + ")");
-
-    // A reloading script re-registering an unchanged pack: players already have it
-    if (pending != null && old != null && old.getHash().equals(pack.getHash())) {
-      return;
-    }
-    for (Player player : Bukkit.getOnlinePlayers()) {
-      send(player, List.of(pack));
+    // A reloading script registering an unchanged pack: players already have it
+    if (old == null || !old.looksLike(pack)) {
+      changed(old, pack);
     }
   }
 
   /** Remove a pack and take it off every online player. Returns whether it was registered. */
   public synchronized boolean unregister(String id) {
     pendingRemovals.remove(id);
+    pluginPacks.remove(id);
     ResourcePack pack = packs.remove(id);
     if (pack == null) {
       return false;
     }
-    retireIfUnused(pack);
-    if (plugin.isEnabled()) {
-      for (Player player : Bukkit.getOnlinePlayers()) {
-        ServerUtil.runForPlayer(
-            plugin, player, () -> player.removeResourcePacks(pack.getUniqueId()));
-      }
-    }
+    PackText.use(getAll());
+    changed(pack, null);
     plugin.debug("Unregistered resource pack " + id);
     return true;
+  }
+
+  /** Remove the pack when this plugin is disabled. */
+  void own(Plugin owner, String name) {
+    if (owner != plugin) {
+      pluginPacks.put(ResourcePackBuilder.packId(checkOwner(owner.getName()), name), owner);
+    }
+  }
+
+  @EventHandler
+  public void onPluginDisable(PluginDisableEvent event) {
+    pluginPacks.forEach(
+        (id, owner) -> {
+          if (owner == event.getPlugin()) {
+            unregister(id);
+          }
+        });
+  }
+
+  // ── Merging ────────────────────────────────────────────
+
+  /** Whether the files of a pack are merged with those of others. */
+  private boolean isMerged(ResourcePack pack) {
+    return settings.merge() && !pack.isSeparate() && !pack.isExternal();
+  }
+
+  private void changed(ResourcePack old, ResourcePack now) {
+    boolean merge = false;
+    boolean direct = false;
+    for (ResourcePack pack : new ResourcePack[] {old, now}) {
+      if (pack != null) {
+        // Text effects are always merged, because there can be only one text shader
+        merge |= isMerged(pack) || !pack.effects().isEmpty();
+        direct |= !isMerged(pack);
+      }
+    }
+    if (direct) {
+      refresh();
+    }
+    if (merge) {
+      mergeSoon();
+    }
+  }
+
+  private synchronized void mergeSoon() {
+    if (!settings.enabled() || !plugin.isEnabled()) {
+      return;
+    }
+    Object token = new Object();
+    pendingMerge = token;
+    ServerUtil.runLaterSync(
+        plugin, () -> ServerUtil.runAsync(plugin, () -> mergeNow(token)), MERGE_DELAY_TICKS);
+  }
+
+  private void mergeNow(Object token) {
+    synchronized (this) {
+      if (pendingMerge != token) {
+        return; // changed again since; a newer merge is on its way
+      }
+    }
+    Merged result;
+    try {
+      result = merge();
+    } catch (RuntimeException | OutOfMemoryError e) {
+      plugin.getLogger().log(Level.SEVERE, "Could not merge the resource packs", e);
+      return;
+    }
+    synchronized (this) {
+      if (pendingMerge != token || !plugin.isEnabled()) {
+        return;
+      }
+      pendingMerge = null;
+      if (result != null && result.pack().getSize() > MAX_PACK_BYTES) {
+        plugin
+            .getLogger()
+            .severe(
+                "The merged resource pack is "
+                    + (result.pack().getSize() / (1024 * 1024))
+                    + " MiB, more than clients accept. Mark big packs with .separate() or set"
+                    + " modules.resource-packs.merge to false in config.yml");
+        return;
+      }
+      List<PackConflict> known = getConflicts();
+      merged = result;
+      reportConflicts(known);
+      refresh();
+    }
+  }
+
+  /** Merge the registered packs as they are now, or null if there is nothing to merge. */
+  Merged merge() {
+    Settings current = settings;
+    List<PackMerger.Part> parts = new ArrayList<>();
+    Map<String, String> hashes = new HashMap<>();
+    boolean required = false;
+    for (ResourcePack pack : getAll()) {
+      boolean whole = isMerged(pack);
+      if (whole) {
+        hashes.put(pack.getId(), pack.getHash());
+        required |= isRequired(pack);
+      }
+      if (whole || !pack.effects().isEmpty()) {
+        parts.add(
+            new PackMerger.Part(
+                pack.getId(),
+                pack.getPriority(),
+                whole ? ResourcePackBuilder.unzip(pack.data()) : Map.of(),
+                pack.effects()));
+      }
+    }
+    PackMerger.Result result = PackMerger.merge(parts, choices, current.leaveOutTies());
+    if (result.files().isEmpty()) {
+      return null;
+    }
+    byte[] zip = ResourcePackBuilder.zip(result.files(), MERGED_ID);
+    ResourcePack pack =
+        new ResourcePack(
+            MERGED_ID,
+            "javaskript",
+            ResourcePackBuilder.sha1(zip),
+            zip,
+            null,
+            0,
+            required,
+            null,
+            null,
+            true,
+            Set.of(),
+            List.of());
+    return new Merged(pack, Map.copyOf(hashes), result.conflicts());
+  }
+
+  private void reportConflicts(List<PackConflict> known) {
+    List<PackConflict> open =
+        getConflicts().stream().filter(c -> c.isUndecided() && !known.contains(c)).toList();
+    if (!open.isEmpty()) {
+      plugin
+          .getLogger()
+          .warning(
+              open.size()
+                  + (open.size() == 1 ? " file is" : " files are")
+                  + " defined differently by several resource packs, e.g. "
+                  + open.getFirst().file()
+                  + " by "
+                  + String.join(" and ", open.getFirst().packs())
+                  + ". See /js pack conflicts");
+    }
+  }
+
+  /** What the merged packs define differently, and which pack is used. */
+  public List<PackConflict> getConflicts() {
+    Merged current = merged;
+    return current != null ? current.conflicts() : List.of();
+  }
+
+  /** The packs picked with {@link #choose}, by file. */
+  public Map<String, String> getChoices() {
+    return new TreeMap<>(choices);
+  }
+
+  /**
+   * Always use this pack where several define a file differently. Kept in {@code pack-choices.yml}.
+   *
+   * @param file {@link PackConflict#file}
+   * @param packId the pack to use, or null to forget the choice
+   */
+  public void choose(String file, String packId) throws IOException {
+    String old = packId != null ? choices.put(file, packId) : choices.remove(file);
+    if (Objects.equals(old, packId)) {
+      return;
+    }
+    mergeSoon();
+    synchronized (this) {
+      YamlConfiguration yaml = choicesYaml();
+      choices.forEach(yaml::set);
+      yaml.save(choicesFile);
+    }
+  }
+
+  private void loadChoices() {
+    Map<String, String> loaded = new HashMap<>();
+    if (choicesFile.exists()) {
+      YamlConfiguration yaml = choicesYaml();
+      try {
+        yaml.load(choicesFile);
+        yaml.getKeys(false).forEach(file -> loaded.put(file, String.valueOf(yaml.get(file))));
+      } catch (IOException | InvalidConfigurationException e) {
+        plugin.getLogger().warning("Could not read pack-choices.yml: " + e.getMessage());
+        return;
+      }
+    }
+    choices.clear();
+    choices.putAll(loaded);
+  }
+
+  /** File names have dots in them, so those cannot separate the parts of a key. */
+  private static YamlConfiguration choicesYaml() {
+    YamlConfiguration yaml = new YamlConfiguration();
+    yaml.options().pathSeparator('\n');
+    return yaml;
+  }
+
+  // ── Sending ────────────────────────────────────────────
+
+  /** Bring every online player from the packs they were sent to the ones they should have now. */
+  private synchronized void refresh() {
+    if (!settings.enabled()) {
+      return;
+    }
+    List<ResourcePack> old = outgoing;
+    List<ResourcePack> next = new ArrayList<>();
+    if (merged != null) {
+      next.add(merged.pack());
+    }
+    getAll().stream().filter(p -> !isMerged(p)).forEach(next::add);
+    // Keeps the merged pack below others of priority 0
+    next.sort(Comparator.comparingInt(ResourcePack::getPriority));
+    outgoing = List.copyOf(next);
+
+    if (server != null) {
+      next.stream()
+          .filter(p -> p.data() != null)
+          .forEach(p -> server.publish(p.getHash(), p.data()));
+    }
+    old.stream().filter(p -> p.data() != null).forEach(p -> retireLater(p.getHash()));
+    if (!plugin.isEnabled()) {
+      return;
+    }
+
+    List<UUID> removed = removed(old, next);
+    List<ResourcePack> toSend = toSend(old, next);
+    if (removed.isEmpty() && toSend.isEmpty()) {
+      return;
+    }
+    for (Player player : Bukkit.getOnlinePlayers()) {
+      if (!removed.isEmpty()) {
+        ServerUtil.runForPlayer(plugin, player, () -> player.removeResourcePacks(removed));
+      }
+      send(player, toSend);
+    }
+  }
+
+  static List<UUID> removed(List<ResourcePack> old, List<ResourcePack> next) {
+    Set<UUID> kept = next.stream().map(ResourcePack::getUniqueId).collect(Collectors.toSet());
+    return old.stream().map(ResourcePack::getUniqueId).filter(id -> !kept.contains(id)).toList();
+  }
+
+  /**
+   * The first pack that changed and all above it. Clients put a pack they receive on top, so the
+   * ones that belong above it are sent again; they are not downloaded again.
+   */
+  static List<ResourcePack> toSend(List<ResourcePack> old, List<ResourcePack> next) {
+    List<UUID> gone = removed(old, next);
+    List<ResourcePack> left = old.stream().filter(p -> !gone.contains(p.getUniqueId())).toList();
+    int same = 0;
+    while (same < left.size()
+        && same < next.size()
+        && left.get(same).getUniqueId().equals(next.get(same).getUniqueId())
+        && left.get(same).getHash().equals(next.get(same).getHash())) {
+      same++;
+    }
+    return List.copyOf(next.subList(same, next.size()));
+  }
+
+  private void retireLater(String hash) {
+    if (isOutgoing(hash) || !plugin.isEnabled()) {
+      return;
+    }
+    ServerUtil.runLaterSync(
+        plugin,
+        () -> {
+          synchronized (this) {
+            if (server != null && !isOutgoing(hash)) {
+              server.retire(hash);
+            }
+          }
+        },
+        RETIRE_DELAY_TICKS);
+  }
+
+  private boolean isOutgoing(String hash) {
+    return outgoing.stream().anyMatch(p -> p.getHash().equals(hash));
   }
 
   /**
@@ -215,20 +520,31 @@ public final class ResourcePackManager implements Listener {
     return all;
   }
 
-  /** The last status the player's client reported for a pack, if any. */
+  /** The last status the player's client reported for a pack, or for the merged one it is in. */
   public Optional<Status> getStatus(Player player, ResourcePack pack) {
+    Merged current = merged;
+    if (isMerged(pack)) {
+      if (current == null || !pack.getHash().equals(current.parts().get(pack.getId()))) {
+        return Optional.empty();
+      }
+      pack = current.pack();
+    }
     Map<UUID, Status> byPack = statuses.get(player.getUniqueId());
     return Optional.ofNullable(byPack != null ? byPack.get(pack.getUniqueId()) : null);
   }
 
   /** Whether the player has downloaded and applied the pack. */
   public boolean isLoaded(Player player, ResourcePack pack) {
+    if (isMerged(pack)) {
+      Map<String, String> loaded = loadedParts.getOrDefault(player.getUniqueId(), Map.of());
+      return pack.getHash().equals(loaded.get(pack.getId()));
+    }
     return getStatus(player, pack).orElse(null) == Status.SUCCESSFULLY_LOADED;
   }
 
   /** Send every registered pack to a player again, e.g. after they declined one. */
   public void resend(Player player) {
-    send(player, getAll());
+    send(player, outgoing);
   }
 
   @EventHandler(priority = EventPriority.MONITOR)
@@ -239,12 +555,15 @@ public final class ResourcePackManager implements Listener {
   @EventHandler
   public void onQuit(PlayerQuitEvent event) {
     statuses.remove(event.getPlayer().getUniqueId());
+    loadedParts.remove(event.getPlayer().getUniqueId());
   }
 
   @EventHandler
   public void onStatus(PlayerResourcePackStatusEvent event) {
     Player player = event.getPlayer();
-    ResourcePack pack = findByUniqueId(event.getID());
+    Merged current = merged;
+    boolean all = current != null && current.pack().getUniqueId().equals(event.getID());
+    ResourcePack pack = all ? current.pack() : findByUniqueId(event.getID());
     if (pack == null) {
       return;
     }
@@ -252,14 +571,24 @@ public final class ResourcePackManager implements Listener {
         .computeIfAbsent(player.getUniqueId(), id -> new ConcurrentHashMap<>())
         .put(pack.getUniqueId(), event.getStatus());
 
-    try {
+    if (!all) {
+      notify(pack, player, event.getStatus());
+    } else if (event.getStatus() == Status.SUCCESSFULLY_LOADED
+        || FAILURES.contains(event.getStatus())) {
+      // Only tell packs that are new to the player, not all of them whenever one changes
+      Map<String, String> loaded = loadedParts.getOrDefault(player.getUniqueId(), Map.of());
       if (event.getStatus() == Status.SUCCESSFULLY_LOADED) {
-        pack.notifyLoaded(player);
-      } else if (FAILURES.contains(event.getStatus())) {
-        pack.notifyFailed(player, event.getStatus());
+        loadedParts.put(player.getUniqueId(), current.parts());
       }
-    } catch (Throwable t) {
-      plugin.getLogger().warning("Error in resource pack callback for " + pack.getId() + ": " + t);
+      current
+          .parts()
+          .forEach(
+              (id, hash) -> {
+                ResourcePack part = packs.get(id);
+                if (part != null && !hash.equals(loaded.get(id))) {
+                  notify(part, player, event.getStatus());
+                }
+              });
     }
 
     if (FAILURES.contains(event.getStatus()) && isRequired(pack) && player.isOnline()) {
@@ -272,9 +601,21 @@ public final class ResourcePackManager implements Listener {
     }
   }
 
+  private void notify(ResourcePack pack, Player player, Status status) {
+    try {
+      if (status == Status.SUCCESSFULLY_LOADED) {
+        pack.notifyLoaded(player);
+      } else if (FAILURES.contains(status)) {
+        pack.notifyFailed(player, status);
+      }
+    } catch (Throwable t) {
+      plugin.getLogger().warning("Error in resource pack callback for " + pack.getId() + ": " + t);
+    }
+  }
+
   /**
-   * Re-read config.yml. Online players get the packs again if they were just enabled or their
-   * address changed, and lose them if packs were disabled.
+   * Re-read config.yml and pack-choices.yml. Online players get the packs again if they were just
+   * enabled or their address changed, and lose them if packs were disabled.
    */
   public void reload() {
     Settings old;
@@ -293,15 +634,32 @@ public final class ResourcePackManager implements Listener {
 
     Settings current = settings;
     if (old.enabled() && !current.enabled()) {
-      List<UUID> ids = getAll().stream().map(ResourcePack::getUniqueId).toList();
+      List<UUID> ids = outgoing.stream().map(ResourcePack::getUniqueId).toList();
+      synchronized (this) {
+        pendingMerge = null;
+        merged = null;
+        outgoing = List.of();
+      }
+      if (ids.isEmpty()) {
+        return;
+      }
       for (Player player : Bukkit.getOnlinePlayers()) {
         ServerUtil.runForPlayer(plugin, player, () -> player.removeResourcePacks(ids));
       }
-    } else if (current.enabled()
-        && (!old.enabled()
-            || old.port() != current.port()
-            || !old.publicAddress().equals(current.publicAddress()))) {
-      Bukkit.getOnlinePlayers().forEach(this::resend);
+    } else if (current.enabled()) {
+      if (old.enabled()
+          && (old.port() != current.port()
+              || !old.publicAddress().equals(current.publicAddress()))) {
+        Bukkit.getOnlinePlayers().forEach(this::resend);
+      }
+      if (!current.merge()) {
+        synchronized (this) {
+          merged = null;
+        }
+      }
+      refresh();
+      loadChoices();
+      mergeSoon();
     }
   }
 
@@ -311,7 +669,13 @@ public final class ResourcePackManager implements Listener {
       server.stop();
       server = null;
     }
+    PackText.use(List.of());
     packs.clear();
+    merged = null;
+    outgoing = List.of();
+    pendingMerge = null;
+    pluginPacks.clear();
+    loadedParts.clear();
     pendingRemovals.clear();
     statuses.clear();
   }
@@ -321,24 +685,25 @@ public final class ResourcePackManager implements Listener {
     if (!current.enabled() || toSend.isEmpty() || !plugin.isEnabled()) {
       return;
     }
-    List<ResourcePackInfo> required = new ArrayList<>();
-    List<ResourcePackInfo> optional = new ArrayList<>();
+    // "Required" applies to a whole request, so a new one starts where it changes. The order must
+    // stay, because the last pack a client receives is on top
+    List<ResourcePackRequest> requests = new ArrayList<>();
+    List<ResourcePackInfo> infos = new ArrayList<>();
+    boolean required = false;
     for (ResourcePack pack : toSend) {
       URI uri = uriFor(player, pack);
       if (uri == null) {
         continue;
       }
-      ResourcePackInfo info =
-          ResourcePackInfo.resourcePackInfo(pack.getUniqueId(), uri, pack.getHash());
-      (isRequired(pack) ? required : optional).add(info);
+      if (!infos.isEmpty() && required != isRequired(pack)) {
+        requests.add(request(infos, required, current));
+        infos = new ArrayList<>();
+      }
+      required = isRequired(pack);
+      infos.add(ResourcePackInfo.resourcePackInfo(pack.getUniqueId(), uri, pack.getHash()));
     }
-    // One request per kind, because "required" applies to a whole request
-    List<ResourcePackRequest> requests = new ArrayList<>();
-    if (!required.isEmpty()) {
-      requests.add(request(required, true, current));
-    }
-    if (!optional.isEmpty()) {
-      requests.add(request(optional, false, current));
+    if (!infos.isEmpty()) {
+      requests.add(request(infos, required, current));
     }
     if (!requests.isEmpty()) {
       ServerUtil.runForPlayer(plugin, player, () -> requests.forEach(player::sendResourcePacks));
@@ -432,23 +797,13 @@ public final class ResourcePackManager implements Listener {
                   + ". Change modules.resource-packs.port and run /js configreload");
       return null;
     }
-    for (ResourcePack pack : packs.values()) {
+    for (ResourcePack pack : outgoing) {
       if (pack.data() != null) {
         server.publish(pack.getHash(), pack.data());
       }
     }
     plugin.getLogger().info("Resource pack server listening on port " + server.port());
     return server;
-  }
-
-  private void retireIfUnused(ResourcePack pack) {
-    if (server == null || pack.data() == null) {
-      return;
-    }
-    boolean stillUsed = packs.values().stream().anyMatch(p -> p.getHash().equals(pack.getHash()));
-    if (!stillUsed) {
-      server.retire(pack.getHash());
-    }
   }
 
   private ResourcePack findByUniqueId(UUID uuid) {
@@ -468,7 +823,7 @@ public final class ResourcePackManager implements Listener {
     ConfigurationSection config =
         plugin.getConfig().getConfigurationSection("modules.resource-packs");
     if (config == null) {
-      return new Settings(true, 8163, "", "", false, "");
+      return new Settings(true, 8163, "", "", false, "", true, false);
     }
     int port = config.getInt("port", 8163);
     if (port < 1 || port > 65535) {
@@ -481,7 +836,9 @@ public final class ResourcePackManager implements Listener {
         config.getString("bind-address", "").trim(),
         config.getString("public-address", "").trim(),
         config.getBoolean("required", false),
-        config.getString("prompt", ""));
+        config.getString("prompt", ""),
+        config.getBoolean("merge", true),
+        config.getString("conflicts", "last").equalsIgnoreCase("none"));
   }
 
   private static String checkOwner(String owner) {

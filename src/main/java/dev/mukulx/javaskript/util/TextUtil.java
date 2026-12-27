@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.util;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import dev.mukulx.javaskript.api.Icon;
+import dev.mukulx.javaskript.api.resourcepack.PackText;
 import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -17,7 +18,9 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 public final class TextUtil {
 
   private static final MiniMessage MINI_MESSAGE =
-      MiniMessage.builder().tags(TagResolver.resolver(TagResolver.standard(), Icon.TAG)).build();
+      MiniMessage.builder()
+          .tags(TagResolver.resolver(TagResolver.standard(), Icon.TAG, PackText.TAGS))
+          .build();
   private static final LegacyComponentSerializer LEGACY_AMPERSAND =
       LegacyComponentSerializer.builder().character('&').hexColors().build();
 
@@ -45,7 +48,12 @@ public final class TextUtil {
     return parsed;
   }
 
-  /** MiniMessage with the {@code <icon:...>} tag. */
+  /** Parse texts again when they are next used, because the tags that exist have changed. */
+  public static void forgetParsed() {
+    PARSED.invalidateAll();
+  }
+
+  /** MiniMessage with the {@code <icon:...>}, {@code <glyph:...>} and {@code <fx:...>} tags. */
   public static MiniMessage miniMessage() {
     return MINI_MESSAGE;
   }
