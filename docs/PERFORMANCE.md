@@ -20,7 +20,9 @@ How JavaSkript stays fast with many scripts, how to find a slow one, and how to 
 - Script databases use SQLite's write-ahead log. Next to `name.db` there can be `name.db-wal` and `name.db-shm`. Stop the server before copying a database, or copy all three files. After a power loss the last few writes can be missing, but the database stays intact.
 
 **Text**
-- Recently used MiniMessage texts are remembered instead of parsed again.
+- Recently used texts are remembered instead of parsed again.
+
+To measure the plugin itself on your own server, see [`benchmarks/`](../benchmarks/).
 
 ---
 

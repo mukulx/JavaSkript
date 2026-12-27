@@ -14,9 +14,20 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - Event handlers cost about half as much; busy ones are timed once in 64 calls unless `/js profile start` is running
 - `config.set` no longer waits for the disk; `config.save()` still does
 - Script databases use write-ahead logging, which makes writes much faster. Copy the `-wal` file too when backing up a running server
-- Repeated MiniMessage texts are parsed once
+- Repeated MiniMessage texts are parsed once, those with `&` color codes as well
+- Scheduling a task no longer searches all tasks of the server. With 10,000 waiting tasks it is about 80x faster
+- `config.set` with a list or map is written in the background as well
+- `PDCHelper` reads and writes item data without copying the item
+- Repeated database queries are about a third faster
+- Unsubscribing from an event no longer looks through every event of the server
+- Team placeholders and tab completions no longer read the files of offline players each time
 
 ### Fixed
+- **Folia:** cancelling a task did nothing, so repeating tasks went on, even after their script was unloaded
+- Scripts can use every library of the server's API, such as `Vector3f`, `PlainTextComponentSerializer` and Brigadier
+- `database.tableExists` took a table with a similar name for the same one
+- `bossBars.isShowing` is false for a player who rejoined and no longer sees the bar
+- Action bars and boss bars no longer remember players who left
 - Unloading a script without advancements no longer resends all resources to every player
 - `onExpire` of an event subscription no longer runs when the script is reloaded or unloaded
 - `ExtraInventory` example: items could be lost when the script was reloaded or the database failed. **Replace your copy if you use it**
