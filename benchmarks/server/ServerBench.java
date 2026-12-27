@@ -267,10 +267,10 @@ public class ServerBench extends Script {
             item(Material.DIAMOND, "<aqua>Sword\n<gray>One\nTwo\nThree\nFour\nFive").build();
           }
         });
-    ItemStack tagged = new ItemStack(Material.DIAMOND_SWORD);
+    ItemStack tagged = item(Material.DIAMOND_SWORD, "<aqua>Sword\n<gray>One\nTwo\nThree").build();
     pdc.set(tagged, "level", 5);
     bench(
-        "item data read",
+        "item data read (name and lore)",
         20_000,
         () -> {
           for (int i = 0; i < 20_000; i++) {
