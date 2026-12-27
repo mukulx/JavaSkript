@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -37,6 +38,20 @@ public class PDCHelper {
   private static final java.util.regex.Pattern PDC_KEY_CLEANER =
       java.util.regex.Pattern.compile("[^a-z0-9/._-]");
   private final Map<String, NamespacedKey> keyCache = new ConcurrentHashMap<>();
+
+  // Newer versions read and write the data of an item directly. The way through ItemMeta copies
+  // everything the item has, its name, lore and enchantments included.
+  private static final boolean DIRECT = hasDirectAccess();
+
+  private static boolean hasDirectAccess() {
+    try {
+      ItemStack.class.getMethod("getPersistentDataContainer");
+      ItemStack.class.getMethod("editPersistentDataContainer", Consumer.class);
+      return true;
+    } catch (NoSuchMethodException | LinkageError e) {
+      return false;
+    }
+  }
 
   public PDCHelper(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -85,6 +100,9 @@ public class PDCHelper {
     if (item == null || item.getType().isAir() || key == null || value == null) {
       return false;
     }
+    if (DIRECT) {
+      return item.editPersistentDataContainer(data -> data.set(key(key), type, value));
+    }
     ItemMeta meta = item.getItemMeta();
     if (meta == null) {
       return false;
@@ -113,6 +131,9 @@ public class PDCHelper {
   public <T, Z> Z get(ItemStack item, String key, PersistentDataType<T, Z> type) {
     if (item == null || item.getType().isAir() || key == null) {
       return null;
+    }
+    if (DIRECT) {
+      return item.getPersistentDataContainer().get(key(key), type);
     }
     ItemMeta meta = item.getItemMeta();
     if (meta == null) {
@@ -161,6 +182,9 @@ public class PDCHelper {
     if (item == null || item.getType().isAir() || key == null) {
       return false;
     }
+    if (DIRECT) {
+      return item.getPersistentDataContainer().has(key(key));
+    }
     ItemMeta meta = item.getItemMeta();
     if (meta == null) {
       return false;
@@ -185,6 +209,9 @@ public class PDCHelper {
   public boolean remove(ItemStack item, String key) {
     if (item == null || item.getType().isAir() || key == null) {
       return false;
+    }
+    if (DIRECT) {
+      return item.editPersistentDataContainer(data -> data.remove(key(key)));
     }
     ItemMeta meta = item.getItemMeta();
     if (meta == null) {
@@ -213,6 +240,9 @@ public class PDCHelper {
   public Set<NamespacedKey> getKeys(ItemStack item) {
     if (item == null || item.getType().isAir()) {
       return Collections.emptySet();
+    }
+    if (DIRECT) {
+      return item.getPersistentDataContainer().getKeys();
     }
     ItemMeta meta = item.getItemMeta();
     if (meta == null) {
