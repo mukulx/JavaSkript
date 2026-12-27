@@ -63,11 +63,11 @@ public class CompileBench extends Script {
     long start = System.nanoTime();
     compiler.compileAll(small.name(), small.code());
     report("first compile", System.nanoTime() - start, 1);
-    median(6, () -> compiler.compileAll(small.name(), small.code()));
-    report("compile a small script", median(9, () -> compiler.compileAll(small.name(), small.code())), 1);
+    median(150, () -> compiler.compileAll(small.name(), small.code()));
+    report("compile a small script", median(61, () -> compiler.compileAll(small.name(), small.code())), 1);
     report(
         "compile with wildcard imports",
-        median(9, () -> compiler.compileAll(wildcard.name(), wildcard.code())),
+        median(61, () -> compiler.compileAll(wildcard.name(), wildcard.code())),
         1);
     report(
         "compile " + sources.size() + " examples one by one",
