@@ -6,8 +6,9 @@ import dev.mukulx.javaskript.util.ServerUtil;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -24,8 +25,11 @@ public class ScriptScheduler {
 
   private final JavaSkriptPlugin plugin;
   private static final int PRUNE_THRESHOLD = 128;
+  private static final int CANCELLED_ON_CLOSE = 200;
 
-  private final List<Object> tasks; // BukkitTask or Folia ScheduledTask
+  // BukkitTask or Folia ScheduledTask, by identity; one-time tasks leave when they have run
+  private final Map<Object, Job> tasks = new ConcurrentHashMap<>();
+  private final Map<String, ScriptProfiler.Meter> meters = new ConcurrentHashMap<>();
   private volatile int pruneAt = PRUNE_THRESHOLD;
   private volatile boolean closed = false;
   private final boolean isFolia;
@@ -38,59 +42,77 @@ public class ScriptScheduler {
   public ScriptScheduler(JavaSkriptPlugin plugin, String scriptKey) {
     this.plugin = plugin;
     this.scriptKey = scriptKey != null ? scriptKey : "unknown";
-    this.tasks = new CopyOnWriteArrayList<>();
     this.isFolia = ServerUtil.isFolia();
   }
 
-  /**
-   * Remember a task so unload can cancel it. One-shot tasks never remove themselves, so drop
-   * finished ones whenever the list has grown well past what the last prune left behind.
-   */
-  private void track(Object task) {
+  /** What a task runs: the action of the script, measured and with its errors reported. */
+  private final class Job implements Runnable {
+    private final String type;
+    private final boolean once;
+    private final ScriptProfiler.Meter meter;
+    private volatile Runnable action;
+    private volatile Object task;
+
+    Job(String type, Runnable action, boolean once) {
+      this.type = type;
+      this.once = once;
+      this.action = java.util.Objects.requireNonNull(action, "The task to schedule cannot be null");
+      this.meter =
+          meters.computeIfAbsent(type, key -> plugin.getProfiler().meter(scriptKey, "TASK", key));
+    }
+
+    @Override
+    public void run() {
+      Runnable current = action;
+      if (closed || current == null) return;
+      long start = System.nanoTime();
+      try {
+        current.run();
+      } catch (Throwable t) {
+        dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
+            plugin, scriptKey, "scheduled " + type + " task", t);
+      } finally {
+        meter.record(System.nanoTime() - start);
+        if (once) {
+          action = null;
+          Object self = task;
+          if (self != null) {
+            tasks.remove(self);
+          }
+        }
+      }
+    }
+  }
+
+  /** Remember a task so that unloading the script can cancel it. */
+  private void track(Object task, Job job) {
     if (task == null) return;
-    tasks.add(task);
-    // Checked after adding, so a task racing close() is cancelled by one side or the other.
-    // A task scheduled by a callback that outlived the script must not run unloaded classes.
+    job.task = task;
+    tasks.put(task, job);
+    // Checked after adding, so whatever happened in the meantime is noticed by one side or the
+    // other: an async task may be over already, and a task scheduled by a callback that outlived
+    // the script must not run unloaded classes.
+    if (job.action == null) {
+      tasks.remove(task);
+    }
     if (closed) {
       cancelTask(task);
-      tasks.remove(task);
       return;
     }
     if (tasks.size() >= pruneAt) {
-      tasks.removeIf(this::isFinished);
+      // Only tasks that were cancelled without this scheduler are left to clean up
+      tasks.keySet().removeIf(ScriptScheduler::isOver);
       pruneAt = Math.max(PRUNE_THRESHOLD, tasks.size() * 2);
     }
   }
 
-  private boolean isFinished(Object task) {
-    if (task instanceof BukkitTask bukkitTask) {
-      if (bukkitTask.isCancelled()) return true;
-      int id = bukkitTask.getTaskId();
-      return !Bukkit.getScheduler().isQueued(id) && !Bukkit.getScheduler().isCurrentlyRunning(id);
-    }
+  private static boolean isOver(Object task) {
     if (task instanceof ScheduledTask foliaTask) {
       ScheduledTask.ExecutionState state = foliaTask.getExecutionState();
       return state == ScheduledTask.ExecutionState.FINISHED
           || state == ScheduledTask.ExecutionState.CANCELLED;
     }
-    return false;
-  }
-
-  private Runnable wrap(String type, Runnable runnable) {
-    java.util.Objects.requireNonNull(runnable, "The task to schedule cannot be null");
-    ScriptProfiler.Meter meter = plugin.getProfiler().meter(scriptKey, "TASK", type);
-    return () -> {
-      if (closed) return;
-      long t0 = System.nanoTime();
-      try {
-        runnable.run();
-      } catch (Throwable t) {
-        dev.mukulx.javaskript.util.ScriptErrorFormatter.log(
-            plugin, scriptKey, "scheduled " + type + " task", t);
-      } finally {
-        meter.record(System.nanoTime() - t0);
-      }
-    };
+    return ServerUtil.isCancelled(task);
   }
 
   /**
@@ -101,12 +123,12 @@ public class ScriptScheduler {
    * @return The scheduled task
    */
   public Object runLater(Runnable runnable, long delayTicks) {
-    Runnable profiled = wrap("runLater", runnable);
+    Job profiled = new Job("runLater", runnable, true);
     if (isFolia) {
       return runLaterFolia(profiled, delayTicks);
     } else {
       BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, profiled, delayTicks);
-      track(task);
+      track(task, profiled);
       return task;
     }
   }
@@ -125,13 +147,13 @@ public class ScriptScheduler {
    * @return The scheduled task
    */
   public Object runTimer(Runnable runnable, long delayTicks, long periodTicks) {
-    Runnable profiled = wrap("runTimer", runnable);
+    Job profiled = new Job("runTimer", runnable, false);
     if (isFolia) {
       return runTimerFolia(profiled, delayTicks, periodTicks);
     } else {
       BukkitTask task =
           Bukkit.getScheduler().runTaskTimer(plugin, profiled, delayTicks, periodTicks);
-      track(task);
+      track(task, profiled);
       return task;
     }
   }
@@ -143,12 +165,12 @@ public class ScriptScheduler {
    * @return The scheduled task
    */
   public Object run(Runnable runnable) {
-    Runnable profiled = wrap("run", runnable);
+    Job profiled = new Job("run", runnable, true);
     if (isFolia) {
       return runLaterFolia(profiled, 1L);
     } else {
       BukkitTask task = Bukkit.getScheduler().runTask(plugin, profiled);
-      track(task);
+      track(task, profiled);
       return task;
     }
   }
@@ -160,12 +182,12 @@ public class ScriptScheduler {
    * @return The scheduled task
    */
   public Object runAsync(Runnable runnable) {
-    Runnable profiled = wrap("runAsync", runnable);
+    Job profiled = new Job("runAsync", runnable, true);
     if (isFolia) {
       return runAsyncFolia(profiled);
     } else {
       BukkitTask task = Bukkit.getScheduler().runTaskAsynchronously(plugin, profiled);
-      track(task);
+      track(task, profiled);
       return task;
     }
   }
@@ -178,13 +200,13 @@ public class ScriptScheduler {
    * @return The scheduled task
    */
   public Object runLaterAsync(Runnable runnable, long delayTicks) {
-    Runnable profiled = wrap("runLaterAsync", runnable);
+    Job profiled = new Job("runLaterAsync", runnable, true);
     if (isFolia) {
       return runLaterAsyncFolia(profiled, delayTicks);
     } else {
       BukkitTask task =
           Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, profiled, delayTicks);
-      track(task);
+      track(task, profiled);
       return task;
     }
   }
@@ -198,14 +220,14 @@ public class ScriptScheduler {
    * @return The scheduled task
    */
   public Object runTimerAsync(Runnable runnable, long delayTicks, long periodTicks) {
-    Runnable profiled = wrap("runTimerAsync", runnable);
+    Job profiled = new Job("runTimerAsync", runnable, false);
     if (isFolia) {
       return runTimerAsyncFolia(profiled, delayTicks, periodTicks);
     } else {
       BukkitTask task =
           Bukkit.getScheduler()
               .runTaskTimerAsynchronously(plugin, profiled, delayTicks, periodTicks);
-      track(task);
+      track(task, profiled);
       return task;
     }
   }
@@ -247,9 +269,9 @@ public class ScriptScheduler {
     if (!isFolia) {
       return run(runnable);
     }
-    Runnable profiled = wrap("runAtLocation", runnable);
+    Job profiled = new Job("runAtLocation", runnable, true);
     Object task = Bukkit.getRegionScheduler().run(plugin, location.clone(), t -> profiled.run());
-    track(task);
+    track(task, profiled);
     return task;
   }
 
@@ -259,7 +281,7 @@ public class ScriptScheduler {
     if (!isFolia) {
       return runTimerHandle(runnable, delayTicks, periodTicks);
     }
-    Runnable profiled = wrap("runTimerAtLocation", runnable);
+    Job profiled = new Job("runTimerAtLocation", runnable, false);
     Object task =
         Bukkit.getRegionScheduler()
             .runAtFixedRate(
@@ -268,7 +290,7 @@ public class ScriptScheduler {
                 t -> profiled.run(),
                 Math.max(1L, delayTicks),
                 Math.max(1L, periodTicks));
-    track(task);
+    track(task, profiled);
     return handle(task);
   }
 
@@ -283,8 +305,8 @@ public class ScriptScheduler {
     if (!isFolia) {
       return runTimerHandle(runnable, delayTicks, periodTicks);
     }
-    Runnable profiled = wrap("runTimerAtEntity", runnable);
-    Runnable retired = wrap("runTimerAtEntity", gone);
+    Job profiled = new Job("runTimerAtEntity", runnable, false);
+    Job retired = new Job("runTimerAtEntity", gone, true);
     Object task =
         entity
             .getScheduler()
@@ -298,7 +320,7 @@ public class ScriptScheduler {
       run(gone); // removed already
       return handle(null);
     }
-    track(task);
+    track(task, profiled);
     return handle(task);
   }
 
@@ -375,9 +397,14 @@ public class ScriptScheduler {
 
   /** Cancel all tasks scheduled by this scheduler. */
   public void cancelAll() {
-    for (Object task : tasks) {
-      if (task != null) {
-        cancelTask(task);
+    int cancelled = 0;
+    for (Map.Entry<Object, Job> entry : tasks.entrySet()) {
+      Job job = entry.getValue();
+      job.action = null;
+      // Paper searches all tasks of the server to cancel one. With very many, the one-time ones
+      // may as well end by themselves: they no longer hold on to the script and do nothing.
+      if (!job.once || ++cancelled <= CANCELLED_ON_CLOSE) {
+        cancelTask(entry.getKey());
       }
     }
     tasks.clear();
@@ -395,17 +422,17 @@ public class ScriptScheduler {
    * @return List of active tasks
    */
   public List<Object> getActiveTasks() {
-    return new ArrayList<>(tasks);
+    return new ArrayList<>(tasks.keySet());
   }
 
   // ========== Folia-specific methods ==========
 
-  private Object runLaterFolia(Runnable runnable, long delayTicks) {
+  private Object runLaterFolia(Job profiled, long delayTicks) {
     try {
       Object task =
           Bukkit.getGlobalRegionScheduler()
-              .runDelayed(plugin, t -> runnable.run(), Math.max(1L, delayTicks));
-      track(task);
+              .runDelayed(plugin, t -> profiled.run(), Math.max(1L, delayTicks));
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin.getLogger().warning("Failed to schedule Folia task: " + e.getMessage());
@@ -413,13 +440,13 @@ public class ScriptScheduler {
     }
   }
 
-  private Object runTimerFolia(Runnable runnable, long delayTicks, long periodTicks) {
+  private Object runTimerFolia(Job profiled, long delayTicks, long periodTicks) {
     try {
       Object task =
           Bukkit.getGlobalRegionScheduler()
               .runAtFixedRate(
-                  plugin, t -> runnable.run(), Math.max(1L, delayTicks), Math.max(1L, periodTicks));
-      track(task);
+                  plugin, t -> profiled.run(), Math.max(1L, delayTicks), Math.max(1L, periodTicks));
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin.getLogger().warning("Failed to schedule Folia repeating task: " + e.getMessage());
@@ -427,10 +454,10 @@ public class ScriptScheduler {
     }
   }
 
-  private Object runAsyncFolia(Runnable runnable) {
+  private Object runAsyncFolia(Job profiled) {
     try {
-      Object task = Bukkit.getAsyncScheduler().runNow(plugin, t -> runnable.run());
-      track(task);
+      Object task = Bukkit.getAsyncScheduler().runNow(plugin, t -> profiled.run());
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin.getLogger().warning("Failed to schedule Folia async task: " + e.getMessage());
@@ -438,13 +465,13 @@ public class ScriptScheduler {
     }
   }
 
-  private Object runLaterAsyncFolia(Runnable runnable, long delayTicks) {
+  private Object runLaterAsyncFolia(Job profiled, long delayTicks) {
     try {
       long delayMs = Math.max(0L, delayTicks) * 50; // Convert ticks to milliseconds
       Object task =
           Bukkit.getAsyncScheduler()
-              .runDelayed(plugin, t -> runnable.run(), delayMs, TimeUnit.MILLISECONDS);
-      track(task);
+              .runDelayed(plugin, t -> profiled.run(), delayMs, TimeUnit.MILLISECONDS);
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin.getLogger().warning("Failed to schedule Folia async delayed task: " + e.getMessage());
@@ -452,15 +479,15 @@ public class ScriptScheduler {
     }
   }
 
-  private Object runTimerAsyncFolia(Runnable runnable, long delayTicks, long periodTicks) {
+  private Object runTimerAsyncFolia(Job profiled, long delayTicks, long periodTicks) {
     try {
       long delayMs = Math.max(0L, delayTicks) * 50;
       long periodMs = Math.max(1L, periodTicks) * 50;
       Object task =
           Bukkit.getAsyncScheduler()
               .runAtFixedRate(
-                  plugin, t -> runnable.run(), delayMs, periodMs, TimeUnit.MILLISECONDS);
-      track(task);
+                  plugin, t -> profiled.run(), delayMs, periodMs, TimeUnit.MILLISECONDS);
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin
@@ -472,9 +499,9 @@ public class ScriptScheduler {
 
   private Object runAtEntityFolia(Entity entity, Runnable runnable) {
     try {
-      Runnable profiled = wrap("runAtEntity", runnable);
+      Job profiled = new Job("runAtEntity", runnable, true);
       Object task = entity.getScheduler().run(plugin, t -> profiled.run(), null);
-      track(task);
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin.getLogger().warning("Failed to schedule Folia entity task: " + e.getMessage());
@@ -484,12 +511,12 @@ public class ScriptScheduler {
 
   private Object runAtEntityLaterFolia(Entity entity, Runnable runnable, long delayTicks) {
     try {
-      Runnable profiled = wrap("runAtEntityLater", runnable);
+      Job profiled = new Job("runAtEntityLater", runnable, true);
       Object task =
           entity
               .getScheduler()
               .runDelayed(plugin, t -> profiled.run(), null, Math.max(1L, delayTicks));
-      track(task);
+      track(task, profiled);
       return task;
     } catch (Exception e) {
       plugin.getLogger().warning("Failed to schedule Folia entity delayed task: " + e.getMessage());
@@ -498,6 +525,11 @@ public class ScriptScheduler {
   }
 
   private void cancelTask(Object task) {
+    if (task == null) return;
+    Job job = tasks.remove(task);
+    if (job != null) {
+      job.action = null;
+    }
     try {
       if (!ServerUtil.isCancelled(task)) {
         ServerUtil.cancel(task);
@@ -511,7 +543,10 @@ public class ScriptScheduler {
     return new TaskHandle() {
       @Override
       public void cancel() {
-        cancelTask(task);
+        // One that is over already would only be searched for in vain
+        if (task != null && tasks.containsKey(task)) {
+          cancelTask(task);
+        }
       }
 
       @Override

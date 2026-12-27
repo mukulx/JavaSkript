@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -88,6 +90,39 @@ class ScriptSchedulerTest {
       scheduler.close();
       assertTrue(started.get(1).isCancelled());
     }
+  }
+
+  @Test
+  void forgetsTasksThatRanOrWereCancelled() {
+    ScriptScheduler scheduler = new ScriptScheduler(plugin, "A.java");
+    scheduler.runLater(() -> {}, 5);
+    TaskHandle second = scheduler.runLaterHandle(() -> {}, 5);
+    scheduler.runLater(
+        () -> {
+          throw new IllegalStateException("a broken task is over as well");
+        },
+        5);
+    scheduler.runTimer(() -> {}, 1, 1);
+    assertEquals(4, scheduler.getActiveTasks().size());
+
+    scheduled.get(0).run();
+    second.cancel();
+    scheduled.get(2).run();
+    scheduled.get(3).run();
+
+    assertEquals(List.of(tasks.get(3)), scheduler.getActiveTasks());
+  }
+
+  @Test
+  void neverSearchesTheServerForItsTasks() {
+    ScriptScheduler scheduler = new ScriptScheduler(plugin, "A.java");
+    for (int i = 0; i < 1000; i++) {
+      scheduler.runLater(() -> {}, 100);
+    }
+    // Each of these walks through every task of the server
+    verify(server, never()).isQueued(anyInt());
+    verify(server, never()).isCurrentlyRunning(anyInt());
+    assertEquals(1000, scheduler.getActiveTasks().size());
   }
 
   @Test
