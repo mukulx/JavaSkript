@@ -86,6 +86,24 @@ public class ServerUtil {
     }
   }
 
+  /** Cancel a task of either server. Anything else, null included, is ignored. */
+  public static void cancel(Object task) {
+    // By interface: the task classes of Folia are private, so reflection may not call them
+    if (task instanceof org.bukkit.scheduler.BukkitTask bukkitTask) {
+      bukkitTask.cancel();
+    } else if (task instanceof io.papermc.paper.threadedregions.scheduler.ScheduledTask foliaTask) {
+      foliaTask.cancel();
+    }
+  }
+
+  public static boolean isCancelled(Object task) {
+    if (task instanceof org.bukkit.scheduler.BukkitTask bukkitTask) {
+      return bukkitTask.isCancelled();
+    }
+    return task instanceof io.papermc.paper.threadedregions.scheduler.ScheduledTask foliaTask
+        && foliaTask.isCancelled();
+  }
+
   /** Run a task off the game thread (Folia-safe, never touches world state). */
   public static void runAsync(org.bukkit.plugin.Plugin plugin, Runnable action) {
     if (isFolia()) {

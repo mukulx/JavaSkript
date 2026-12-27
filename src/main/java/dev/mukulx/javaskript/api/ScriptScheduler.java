@@ -499,13 +499,8 @@ public class ScriptScheduler {
 
   private void cancelTask(Object task) {
     try {
-      if (task instanceof BukkitTask bukkitTask) {
-        if (!bukkitTask.isCancelled()) {
-          bukkitTask.cancel();
-        }
-      } else {
-        // Folia ScheduledTask - use reflection to cancel
-        task.getClass().getMethod("cancel").invoke(task);
+      if (!ServerUtil.isCancelled(task)) {
+        ServerUtil.cancel(task);
       }
     } catch (Exception e) {
       // Task already cancelled or doesn't exist
@@ -521,12 +516,7 @@ public class ScriptScheduler {
 
       @Override
       public boolean isCancelled() {
-        if (task instanceof BukkitTask bukkitTask) return bukkitTask.isCancelled();
-        try {
-          return (boolean) task.getClass().getMethod("isCancelled").invoke(task);
-        } catch (Exception ignored) {
-          return false;
-        }
+        return ServerUtil.isCancelled(task);
       }
 
       @Override

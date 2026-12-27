@@ -1259,15 +1259,7 @@ public class TeamHelper implements Listener {
   public void shutdown() {
     this.enabled = false;
     HandlerList.unregisterAll(this);
-    try {
-      if (inviteCleanupTask instanceof org.bukkit.scheduler.BukkitTask bukkitTask) {
-        bukkitTask.cancel();
-      } else if (inviteCleanupTask != null) {
-        inviteCleanupTask.getClass().getMethod("cancel").invoke(inviteCleanupTask);
-      }
-    } catch (Exception ignored) {
-      // Task already cancelled
-    }
+    dev.mukulx.javaskript.util.ServerUtil.cancel(inviteCleanupTask);
     inviteCleanupTask = null;
     tabBridge.shutdown();
     storage.close();

@@ -310,15 +310,7 @@ public class CooldownHelper {
   }
 
   private void cancelTicker(String tickerKey) {
-    Object task = activeTickerTasks.remove(tickerKey);
-    if (task instanceof BukkitTask bt) {
-      bt.cancel();
-    } else if (task != null) {
-      try {
-        task.getClass().getMethod("cancel").invoke(task);
-      } catch (Exception ignored) {
-      }
-    }
+    ServerUtil.cancel(activeTickerTasks.remove(tickerKey));
   }
 
   private Component renderProgressBar(double progress, int totalBars) {
@@ -356,16 +348,7 @@ public class CooldownHelper {
 
   /** Clears all cooldowns and cancels all active ticker tasks. Called on script unload. */
   public void cleanup() {
-    for (Object task : activeTickerTasks.values()) {
-      if (task instanceof BukkitTask bt) {
-        bt.cancel();
-      } else if (task != null) {
-        try {
-          task.getClass().getMethod("cancel").invoke(task);
-        } catch (Exception ignored) {
-        }
-      }
-    }
+    activeTickerTasks.values().forEach(ServerUtil::cancel);
     activeTickerTasks.clear();
     playerCooldowns.clear();
     globalCooldowns.clear();
