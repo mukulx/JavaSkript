@@ -35,6 +35,8 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - `SoundExample` no longer freezes the server and `/ruby` of `ResourcePackExample` works
 - `PermissionExample`, `PlaceholderExample` and `SchedulerExample` do their setup when they are loaded later, not only at server start
 
+- `/team join` of a full team showed `{max}` instead of the limit, an expired invite showed `{team}`, and invites show the team's name instead of its id
+
 ### Changed
 - All bundled examples extend `Script` and are about a third of their old size. Some of their commands changed; example files already on a server stay as they are
 

@@ -269,9 +269,11 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
       messages.send(
           player,
           "teams.team-full",
-          "<red>Team <color:#FF8C00>{team}</color> is full.</red>",
+          "<red>Team <color:#FF8C00>{team}</color> is full (max {max} members).</red>",
           "{team}",
-          team.getName());
+          team.getName(),
+          "{max}",
+          String.valueOf(team.getMaxSize()));
       return;
     }
 

@@ -710,7 +710,7 @@ public class TeamHelper implements Listener {
             "{player}",
             sender.getName(),
             "{team}",
-            team.getId());
+            team.getName());
   }
 
   /** Checks if a player has an active, non-expired invite to a team. */
@@ -743,7 +743,9 @@ public class TeamHelper implements Listener {
           .send(
               target,
               "teams.invite-expired",
-              "<red>This team invitation has expired or does not exist.</red>");
+              "<red>The invite to join <color:#FF8C00>{team}</color> has expired.</red>",
+              "{team}",
+              team.getName());
       return false;
     }
     return addMember(team, target.getUniqueId(), TeamRole.MEMBER);
