@@ -3,11 +3,16 @@ package dev.mukulx.javaskript.script;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 import dev.mukulx.javaskript.TestPlugin;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,13 +95,31 @@ class ScriptManagerTest {
 
     assertTrue(manager.getDisabledScripts().contains("Off.java"));
     assertFalse(manager.getDisabledScripts().contains("On.java"));
-    assertTrue(manager.getAllScriptKeys().containsAll(java.util.List.of("Off.java", "On.java")));
+    assertTrue(manager.getAllScriptKeys().containsAll(List.of("Off.java", "On.java")));
   }
 
   @Test
-  void disablingAScriptThatDoesNotExistFails() {
+  void aScriptThatDoesNotExistCannotBeSwitched() {
     assertFalse(manager.disableScript("Missing"));
-    assertFalse(new File(temp.toFile(), "disabled-scripts.json").exists());
+    assertFalse(manager.enableScript("Missing"));
+    assertFalse(manager.isScriptDisabled("Missing"));
+  }
+
+  @Test
+  void everyExampleIsCopiedAsDisabled() throws Exception {
+    Path resources = Path.of("src/main/resources");
+    var plugin = TestPlugin.create(temp.resolve("fresh").toFile());
+    when(plugin.getResource(anyString()))
+        .thenAnswer(call -> Files.newInputStream(resources.resolve(call.<String>getArgument(0))));
+    File copied = new File(new ScriptManager(plugin).getScriptsFolder(), "examples");
+
+    Set<String> expected = new TreeSet<>(Set.of("README.md"));
+    for (String name : resources.resolve("examples").toFile().list()) {
+      if (name.endsWith(".java")) {
+        expected.add("-" + name);
+      }
+    }
+    assertEquals(expected, new TreeSet<>(List.of(copied.list())));
   }
 
   @Test
@@ -170,10 +193,7 @@ class ScriptManagerTest {
     Files.createSymbolicLink(scripts.toPath().resolve("link"), shared);
     script("Plain.java");
 
-    assertTrue(
-        manager
-            .getAllScriptKeys()
-            .containsAll(java.util.List.of("link/Linked.java", "Plain.java")));
+    assertTrue(manager.getAllScriptKeys().containsAll(List.of("link/Linked.java", "Plain.java")));
   }
 
   @Test

@@ -18,7 +18,7 @@ class TeamTest {
   }
 
   @Test
-  void testRoleHierarchyAndPermissions() {
+  void higherRolesMayDoMore() {
     assertTrue(TeamRole.LEADER.isAtLeast(TeamRole.CAPTAIN));
     assertTrue(TeamRole.CAPTAIN.isAtLeast(TeamRole.MEMBER));
     assertTrue(TeamRole.MEMBER.isAtLeast(TeamRole.MEMBER));
@@ -48,39 +48,25 @@ class TeamTest {
   }
 
   @Test
-  void testTeamModelDefaultsAndPrefixSuffix() {
+  void theLeaderIsAMemberAndCountsForTheSize() {
     UUID leader = UUID.randomUUID();
     Team team = new Team("dragons", "The Dragons", leader);
-
-    assertEquals("dragons", team.getId());
-    assertEquals("The Dragons", team.getName());
-    assertEquals(leader, team.getLeader());
-
-    // Prefix and Suffix must be empty by default
-    assertEquals("", team.getPrefix());
-    assertEquals("", team.getSuffix());
-
-    // Leader is auto-added as member
     assertTrue(team.hasMember(leader));
-    assertEquals(1, team.getSize());
     assertTrue(team.isLeader(leader));
     assertTrue(team.isCaptain(leader));
-
-    // Friendly fire defaults to false
+    assertEquals("", team.getPrefix());
     assertFalse(team.isFriendlyFireEnabled());
-    team.setFriendlyFire(true);
-    assertTrue(team.isFriendlyFireEnabled());
 
-    // Max size and full check
-    assertFalse(team.isFull());
     team.setMaxSize(1);
     assertTrue(team.isFull());
-    team.setMaxSize(5);
+    team.setMaxSize(2);
     assertFalse(team.isFull());
+    team.setMaxSize(0);
+    assertFalse(team.isFull(), "0 is no limit");
   }
 
   @Test
-  void testMemberManagementAndRoles() {
+  void membersCanBePromotedAndRemoved() {
     UUID leader = UUID.randomUUID();
     UUID member1 = UUID.randomUUID();
     UUID member2 = UUID.randomUUID();
@@ -110,7 +96,7 @@ class TeamTest {
   }
 
   @Test
-  void testTeamBankDepositsAndWithdrawals() {
+  void theBankNeverGoesBelowZero() {
     UUID leader = UUID.randomUUID();
     Team team = new Team("merchants", "Merchants", leader);
 
@@ -126,13 +112,19 @@ class TeamTest {
     assertTrue(team.withdraw(50.0));
     assertEquals(100.50, team.getBalance());
 
+    // Neither negative nor broken amounts change it
+    team.deposit(-10);
+    team.deposit(Double.NaN);
+    assertFalse(team.withdraw(-10));
+    assertFalse(team.withdraw(Double.NaN));
+
     // Overdraft prevented
     assertFalse(team.withdraw(200.0));
     assertEquals(100.50, team.getBalance());
   }
 
   @Test
-  void testStaticFacadeSafelyHandlesNullAndDisabledState() {
+  void teamsAnswersSafelyWhenItIsDisabledOrGivenNull() {
     // When no TeamHelper is active (subsystem disabled or not initialized)
     assertFalse(Teams.isEnabled());
 

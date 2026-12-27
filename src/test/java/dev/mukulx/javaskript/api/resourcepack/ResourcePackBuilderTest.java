@@ -4,12 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.TestPlugin;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -22,10 +20,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,11 +35,7 @@ class ResourcePackBuilderTest {
 
   @BeforeEach
   void setUp() {
-    JavaSkriptPlugin plugin = mock(JavaSkriptPlugin.class);
-    when(plugin.getDataFolder()).thenReturn(temp.toFile());
-    when(plugin.getConfig()).thenReturn(new YamlConfiguration());
-    when(plugin.getLogger()).thenReturn(Logger.getLogger("ResourcePackBuilderTest"));
-    manager = new ResourcePackManager(plugin);
+    manager = new ResourcePackManager(TestPlugin.create(temp.toFile()));
   }
 
   @Test

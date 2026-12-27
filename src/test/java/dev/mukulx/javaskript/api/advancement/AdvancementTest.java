@@ -9,8 +9,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.AdvancementHelper;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -38,10 +38,9 @@ class AdvancementTest {
   }
 
   @Test
-  void testJsonDefaults() {
+  void startsAsATaskThatOnlyAScriptCanGrant() {
     CustomAdvancement custom = helper.create("slayer");
     String jsonStr = custom.toJson();
-    assertNotNull(jsonStr);
 
     JsonObject json = JsonParser.parseString(jsonStr).getAsJsonObject();
     assertTrue(json.has("display"));
@@ -67,7 +66,7 @@ class AdvancementTest {
   }
 
   @Test
-  void testJsonCustomDisplayAndParent() {
+  void displaySettingsAndParentAreWritten() {
     CustomAdvancement custom =
         helper
             .create("boss_hunter")
@@ -94,7 +93,7 @@ class AdvancementTest {
   }
 
   @Test
-  void testCriteriaAndRequirementsAll() {
+  void requireAllNeedsEveryCriterion() {
     CustomAdvancement custom =
         helper.create("multi_step").criteria("kill_zombie", "kill_skeleton").requireAll();
 
@@ -111,7 +110,7 @@ class AdvancementTest {
   }
 
   @Test
-  void testCriteriaAndRequirementsAny() {
+  void requireAnyNeedsOneCriterion() {
     CustomAdvancement custom =
         helper.create("any_step").criteria("find_ruby", "find_sapphire").requireAny();
 
@@ -126,7 +125,7 @@ class AdvancementTest {
 
   @Test
   @SuppressWarnings("deprecation")
-  void testRegistrationAndLifecycleCleanup() {
+  void unloadingRemovesRegisteredAdvancements() {
     try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
       UnsafeValues unsafe = mock(UnsafeValues.class);
       Advancement mockAdv = mock(Advancement.class);
@@ -153,7 +152,7 @@ class AdvancementTest {
   }
 
   @Test
-  void testGrantRevokeAndProgress() {
+  void grantingAndRevokingUseTheOpenCriteria() {
     try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
       Player player = mock(Player.class);
       Advancement adv = mock(Advancement.class);
@@ -191,22 +190,29 @@ class AdvancementTest {
   }
 
   @Test
-  void testCompletionCallbackDispatch() {
+  void completionReachesTheScriptUntilItUnloads() {
     Player player = mock(Player.class);
     Advancement adv = mock(Advancement.class);
     when(adv.getKey()).thenReturn(testKey);
-
-    AtomicBoolean callbackFired = new AtomicBoolean(false);
+    Advancement other = mock(Advancement.class);
+    when(other.getKey()).thenReturn(new NamespacedKey("javaskript", "other"));
+    List<String> calls = new ArrayList<>();
     helper.onComplete(
         testKey,
         (p, a) -> {
-          assertEquals(player, p);
-          assertEquals(adv, a);
-          callbackFired.set(true);
+          calls.add("one");
+          throw new IllegalStateException("test");
         });
+    helper.onAnyComplete((p, a) -> calls.add("any"));
 
     AdvancementHelper.dispatchDone(player, adv);
-    assertTrue(callbackFired.get());
+    assertEquals(List.of("one", "any"), calls, "an error must not stop the other handler");
+    AdvancementHelper.dispatchDone(player, other);
+    assertEquals(List.of("one", "any", "any"), calls);
+
+    helper.removeAll();
+    AdvancementHelper.dispatchDone(player, adv);
+    assertEquals(3, calls.size());
   }
 
   @Test

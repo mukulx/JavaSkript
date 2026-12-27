@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api.variable;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.mukulx.javaskript.TestPlugin;
 import java.nio.file.Path;
@@ -68,7 +69,7 @@ class VariableHelperTest {
           });
     }
     pool.shutdown();
-    pool.awaitTermination(10, TimeUnit.SECONDS);
+    assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
     assertEquals(4000, variables.getLong("count"));
   }
 }

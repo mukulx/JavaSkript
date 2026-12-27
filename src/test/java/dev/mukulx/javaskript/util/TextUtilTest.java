@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import org.junit.jupiter.api.Test;
@@ -18,5 +19,6 @@ class TextUtilTest {
   void veryLongTextIsNotKept() {
     String text = "<gold>" + "x".repeat(2000);
     assertEquals(TextUtil.miniMessage().deserialize(text), TextUtil.mini(text));
+    assertNotSame(TextUtil.mini(text), TextUtil.mini(text));
   }
 }

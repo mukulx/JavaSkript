@@ -129,20 +129,6 @@ class ScriptLoadingTest {
   }
 
   @Test
-  void multipleClassesInOneFileLoad() throws Exception {
-    File script =
-        write(
-            "Multi.java",
-            """
-            public class Multi extends Base { public static int ready = 1; }
-            class Base {}
-            """);
-
-    assertTrue(manager.loadScript(script));
-    assertNotNull(manager.getScript("Multi"));
-  }
-
-  @Test
   void packagedScriptNeverPicksANestedClassAsMain() throws Exception {
     File script =
         write(

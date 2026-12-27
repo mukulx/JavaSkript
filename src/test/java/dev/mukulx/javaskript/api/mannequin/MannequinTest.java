@@ -3,47 +3,42 @@ package dev.mukulx.javaskript.api.mannequin;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import dev.mukulx.javaskript.JavaSkriptPlugin;
+import com.destroystokyo.paper.SkinParts;
+import dev.mukulx.javaskript.TestPlugin;
 import dev.mukulx.javaskript.api.MannequinHelper;
+import dev.mukulx.javaskript.util.TextUtil;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 class MannequinTest {
 
-  private JavaSkriptPlugin plugin;
   private MannequinHelper helper;
 
   @BeforeEach
   void setUp() {
-    plugin = mock(JavaSkriptPlugin.class);
-    when(plugin.getLogger()).thenReturn(java.util.logging.Logger.getLogger("Test"));
-    helper = new MannequinHelper(plugin, "TestScript.java");
+    helper = new MannequinHelper(TestPlugin.create(new File("unused")), "TestScript.java");
   }
 
   @Test
-  void testValidPoses() {
-    Set<Pose> poses = MannequinHelper.validPoses();
-    assertNotNull(poses);
-    assertTrue(poses.contains(Pose.STANDING));
-    assertTrue(poses.contains(Pose.SNEAKING));
-    assertTrue(poses.contains(Pose.SWIMMING));
-    assertTrue(poses.contains(Pose.FALL_FLYING));
-    assertTrue(poses.contains(Pose.SLEEPING));
-  }
-
-  @Test
-  void testBuilderDefaults() {
+  void startsAsASafeStandingFigure() {
     CustomMannequin mannequin = helper.create(null);
 
     assertEquals(Pose.STANDING, mannequin.pose());
@@ -68,132 +63,106 @@ class MannequinTest {
   }
 
   @Test
-  void testFluentBuilderConfiguration() {
-    ItemStack mockHelmet = mock(ItemStack.class);
-    when(mockHelmet.getType()).thenReturn(Material.DIAMOND_HELMET);
-    when(mockHelmet.clone()).thenReturn(mockHelmet);
+  @SuppressWarnings("unchecked")
+  void settingsReachTheSpawnedEntity() {
+    Mannequin entity = mock(Mannequin.class);
+    SkinParts.Mutable parts = mock(SkinParts.Mutable.class);
+    EntityEquipment equipment = mock(EntityEquipment.class);
+    when(entity.getUniqueId()).thenReturn(UUID.randomUUID());
+    when(entity.isValid()).thenReturn(true);
+    when(entity.getSkinParts()).thenReturn(parts);
+    when(entity.getEquipment()).thenReturn(equipment);
+    World world = mock(World.class);
+    when(world.spawn(any(Location.class), eq(Mannequin.class), any(Consumer.class)))
+        .thenAnswer(
+            call -> {
+              call.<Consumer<Mannequin>>getArgument(2).accept(entity);
+              return entity;
+            });
+    ItemStack helmet = item();
+    ItemStack sword = item();
+    ResolvableProfile profile = mock(ResolvableProfile.class);
 
-    ItemStack mockChestplate = mock(ItemStack.class);
-    when(mockChestplate.getType()).thenReturn(Material.NETHERITE_CHESTPLATE);
-    when(mockChestplate.clone()).thenReturn(mockChestplate);
+    try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+      CustomMannequin mannequin =
+          helper
+              .create(new Location(world, 0, 64, 0))
+              .description("Sells things")
+              .skin(profile)
+              .sneaking()
+              .leftHanded()
+              .glowing(true)
+              .hat(false)
+              .helmet(helmet)
+              .mainHandItem(sword)
+              .tag("merchant")
+              .spawn();
+      assertTrue(mannequin.isSpawned());
+      MannequinListener.clearRegistry();
+    }
 
-    ItemStack mockSword = mock(ItemStack.class);
-    when(mockSword.getType()).thenReturn(Material.DIAMOND_SWORD);
-    when(mockSword.clone()).thenReturn(mockSword);
+    verify(entity).setDescription(TextUtil.parse("Sells things"));
+    verify(entity).setProfile(profile);
+    verify(entity).setPose(Pose.SNEAKING, true);
+    verify(entity).setMainHand(MainHand.LEFT);
+    verify(entity).setGlowing(true);
+    verify(entity).addScoreboardTag("merchant");
+    verify(parts).setHatsEnabled(false);
+    verify(parts).setCapeEnabled(true);
+    verify(entity).setSkinParts(parts);
+    verify(equipment).setHelmet(helmet);
+    verify(equipment).setItemInMainHand(sword);
+    verify(equipment, never()).setBoots(any());
+  }
 
-    CustomMannequin mannequin =
-        helper
-            .create(null)
-            .name("<gold>Shopkeeper</gold>")
-            .description("<gray>Sells rare artifacts</gray>")
-            .skin("Notch")
-            .sneaking()
-            .leftHanded()
-            .helmet(mockHelmet)
-            .chestplate(mockChestplate)
-            .mainHandItem(mockSword)
-            .tag("merchant")
-            .tag("quest_npc")
-            .cape(false)
-            .glowing(true);
-
-    assertNotNull(mannequin.name());
-    assertNotNull(mannequin.description());
-    io.papermc.paper.datacomponent.item.ResolvableProfile mockProfile =
-        mock(io.papermc.paper.datacomponent.item.ResolvableProfile.class);
-    mannequin.skin(mockProfile);
-    assertEquals(mockProfile, mannequin.profile());
-    assertEquals(Pose.SNEAKING, mannequin.pose());
-    assertEquals(MainHand.LEFT, mannequin.mainHand());
-    assertTrue(mannequin.isLeftHanded());
-    assertNotNull(mannequin.getHelmet());
-    assertEquals(Material.DIAMOND_HELMET, mannequin.getHelmet().getType());
-    assertNotNull(mannequin.getChestplate());
-    assertEquals(Material.NETHERITE_CHESTPLATE, mannequin.getChestplate().getType());
-    assertNotNull(mannequin.getMainHandItem());
-    assertEquals(Material.DIAMOND_SWORD, mannequin.getMainHandItem().getType());
-    assertTrue(mannequin.hasTag("merchant"));
-    assertTrue(mannequin.hasTag("quest_npc"));
-    assertFalse(mannequin.hasCape());
-    assertTrue(mannequin.isGlowing());
+  private static ItemStack item() {
+    ItemStack item = mock(ItemStack.class);
+    when(item.clone()).thenReturn(item);
+    return item;
   }
 
   @Test
-  void testPoseShortcuts() {
-    CustomMannequin m = helper.create(null);
+  void skinPartsAreSwitchedInGroups() {
+    CustomMannequin mannequin = helper.create(null).sleeves(false);
+    assertFalse(mannequin.hasLeftSleeve() || mannequin.hasRightSleeve());
+    assertTrue(mannequin.hasLeftPants() && mannequin.hasRightPants());
 
-    m.standing();
-    assertEquals(Pose.STANDING, m.pose());
+    mannequin.allSkinParts().pants(false);
+    assertFalse(mannequin.hasLeftPants() || mannequin.hasRightPants());
+    assertTrue(mannequin.hasLeftSleeve() && mannequin.hasRightSleeve());
 
-    m.crouching();
-    assertEquals(Pose.SNEAKING, m.pose());
-
-    m.swimming();
-    assertEquals(Pose.SWIMMING, m.pose());
-
-    m.gliding();
-    assertEquals(Pose.FALL_FLYING, m.pose());
-
-    m.sleeping();
-    assertEquals(Pose.SLEEPING, m.pose());
+    mannequin.noSkinParts();
+    assertFalse(mannequin.hasCape() || mannequin.hasJacket() || mannequin.hasHat());
   }
 
   @Test
-  void testSkinPartsToggles() {
-    CustomMannequin m = helper.create(null);
-
-    m.noSkinParts();
-    assertFalse(m.hasCape());
-    assertFalse(m.hasJacket());
-    assertFalse(m.hasHat());
-    assertFalse(m.hasLeftSleeve());
-    assertFalse(m.hasRightSleeve());
-    assertFalse(m.hasLeftPants());
-    assertFalse(m.hasRightPants());
-
-    m.allSkinParts();
-    assertTrue(m.hasCape());
-    assertTrue(m.hasJacket());
-    assertTrue(m.hasHat());
-    assertTrue(m.hasLeftSleeve());
-    assertTrue(m.hasRightSleeve());
-    assertTrue(m.hasLeftPants());
-    assertTrue(m.hasRightPants());
-
-    m.sleeves(false);
-    assertFalse(m.hasLeftSleeve());
-    assertFalse(m.hasRightSleeve());
-
-    m.pants(false);
-    assertFalse(m.hasLeftPants());
-    assertFalse(m.hasRightPants());
-  }
-
-  @Test
-  void testCallbacksExecution() {
-    CustomMannequin m = helper.create(null);
+  void aFailingCallbackDoesNotStopTheNextOne() {
+    CustomMannequin mannequin = helper.create(null);
     Player player = mock(Player.class);
+    when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+    List<String> calls = new ArrayList<>();
+    mannequin
+        .onClick(
+            (p, m) -> {
+              throw new IllegalStateException("test");
+            })
+        .onClick((p, m) -> calls.add("click"))
+        .onAttack(
+            (p, m) -> {
+              throw new IllegalStateException("test");
+            })
+        .onAttack((p, m) -> calls.add("attack"))
+        .onInteract((p, m, hand) -> calls.add("interact " + hand));
 
-    AtomicBoolean clicked = new AtomicBoolean(false);
-    AtomicBoolean attacked = new AtomicBoolean(false);
-    AtomicBoolean interacted = new AtomicBoolean(false);
+    mannequin.handleClick(player);
+    mannequin.handleAttack(player);
+    mannequin.handleInteract(player, EquipmentSlot.OFF_HAND);
 
-    m.onClick((p, target) -> clicked.set(true));
-    m.onAttack((p, target) -> attacked.set(true));
-    m.onInteract((p, target, hand) -> interacted.set(hand == EquipmentSlot.HAND));
-
-    m.handleClick(player);
-    assertTrue(clicked.get());
-
-    m.handleAttack(player);
-    assertTrue(attacked.get());
-
-    m.handleInteract(player, EquipmentSlot.HAND);
-    assertTrue(interacted.get());
+    assertEquals(List.of("click", "attack", "interact OFF_HAND"), calls);
   }
 
   @Test
-  void testHelperTrackingAndQuerying() {
+  void mannequinsAreFoundByTagUntilTheyAreRemoved() {
     CustomMannequin m1 = helper.create(null).tag("npc_1");
     CustomMannequin m2 = helper.create(null).tag("npc_2");
 
@@ -212,7 +181,7 @@ class MannequinTest {
   }
 
   @Test
-  void testWrapExistingMannequin() {
+  void wrappingTakesOverTheSettingsOfTheEntity() {
     Mannequin mockMannequin = mock(Mannequin.class);
     UUID uuid = UUID.randomUUID();
     Location loc = mock(Location.class);

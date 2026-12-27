@@ -1,15 +1,15 @@
 package dev.mukulx.javaskript.api.economy;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.TestPlugin;
+import java.io.File;
 import java.util.UUID;
-import java.util.logging.Logger;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -20,10 +20,7 @@ class EconomyHelperTest {
 
   @BeforeEach
   void setUp() {
-    JavaSkriptPlugin plugin = mock(JavaSkriptPlugin.class);
-    when(plugin.getConfig()).thenReturn(new YamlConfiguration());
-    when(plugin.getLogger()).thenReturn(Logger.getLogger("EconomyHelperTest"));
-    economy = new EconomyHelper(plugin);
+    economy = new EconomyHelper(TestPlugin.create(new File("unused")));
   }
 
   @Test
@@ -36,7 +33,7 @@ class EconomyHelperTest {
 
     assertTrue(economy.isEnabled());
     assertSame(custom, economy.getProvider());
-    assertTrue(economy.getBalance(player) == 7.0);
+    assertEquals(7.0, economy.getBalance(player));
 
     economy.resetProvider();
     assertFalse(economy.isEnabled());
