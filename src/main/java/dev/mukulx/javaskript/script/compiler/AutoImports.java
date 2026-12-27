@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -82,6 +83,8 @@ final class AutoImports {
 
   private final String classpath;
   private final Map<String, String> known;
+  // Whether a package or type that was imported with a wildcard has a type of this name
+  private final Map<String, Boolean> provided = new ConcurrentHashMap<>();
 
   AutoImports(String classpath) throws IOException {
     this.classpath = classpath;
@@ -141,34 +144,47 @@ final class AutoImports {
   /** Drop the names a wildcard import of the script already provides. */
   private void removeCovered(Set<String> names, List<String> wildcards, List<File> dependencies)
       throws IOException {
-    try (URLClassLoader classes =
-        new URLClassLoader(urls(dependencies), ClassLoader.getPlatformClassLoader())) {
-      names.removeIf(
-          name -> {
-            for (String wildcard : wildcards) {
-              String path = wildcard.replace('.', '/');
-              // The second form is a nested type: import foo.Outer.*
-              if (classes.getResource(path + '/' + name + ".class") != null
-                  || classes.getResource(path + '$' + name + ".class") != null) {
-                return true;
-              }
-            }
-            return false;
-          });
+    // Opening the jars of the server takes longer than compiling a small script, and most scripts
+    // use the same few wildcards
+    List<String> unknown = new ArrayList<>();
+    for (String name : names) {
+      for (String wildcard : wildcards) {
+        if (!provided.containsKey(wildcard + '.' + name)) {
+          unknown.add(wildcard + '.' + name);
+        }
+      }
+    }
+    if (!unknown.isEmpty()) {
+      try (URLClassLoader classes = loader(files(classpath))) {
+        for (String type : unknown) {
+          provided.put(type, has(classes, type));
+        }
+      }
+    }
+    names.removeIf(name -> wildcards.stream().anyMatch(each -> provided.get(each + '.' + name)));
+    if (!names.isEmpty() && dependencies != null && !dependencies.isEmpty()) {
+      try (URLClassLoader classes = loader(dependencies)) {
+        names.removeIf(
+            name -> wildcards.stream().anyMatch(each -> has(classes, each + '.' + name)));
+      }
     }
   }
 
-  private URL[] urls(List<File> dependencies) throws MalformedURLException {
+  private static boolean has(URLClassLoader classes, String type) {
+    String path = type.replace('.', '/');
+    int name = path.lastIndexOf('/');
+    // The second form is a nested type: import foo.Outer.*
+    return classes.getResource(path + ".class") != null
+        || classes.getResource(path.substring(0, name) + '$' + path.substring(name + 1) + ".class")
+            != null;
+  }
+
+  private static URLClassLoader loader(List<File> files) throws MalformedURLException {
     List<URL> urls = new ArrayList<>();
-    for (File file : files(classpath)) {
+    for (File file : files) {
       urls.add(file.toURI().toURL());
     }
-    if (dependencies != null) {
-      for (File file : dependencies) {
-        urls.add(file.toURI().toURL());
-      }
-    }
-    return urls.toArray(URL[]::new);
+    return new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
   }
 
   private static List<File> files(String classpath) {
