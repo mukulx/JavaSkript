@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.bossbar.BossBar;
@@ -15,7 +16,12 @@ import org.bukkit.scheduler.BukkitTask;
 public class BossBarHelper {
 
   private final JavaSkriptPlugin plugin;
+  static final int PRUNE_THRESHOLD = 128;
+
   private final Map<UUID, BossBar> activeBossBars;
+  // The connection that each bar was shown to: a player who rejoins does not see it any more
+  private final Map<UUID, WeakReference<Player>> viewers = new ConcurrentHashMap<>();
+  private volatile int pruneAt = PRUNE_THRESHOLD;
   // Auto-hide or countdown task of the bar each player sees. Replacing the bar cancels it, so an
   // old timer can never hide a newer bar.
   private final Map<UUID, Object> timers = new ConcurrentHashMap<>();
@@ -77,7 +83,21 @@ public class BossBarHelper {
 
     BossBar bossBar = BossBar.bossBar(text, progress, color, style);
     player.showBossBar(bossBar);
+    remember(player, bossBar);
+  }
+
+  private void remember(Player player, BossBar bossBar) {
+    viewers.put(player.getUniqueId(), new WeakReference<>(player));
     activeBossBars.put(player.getUniqueId(), bossBar);
+    if (viewers.size() >= pruneAt) {
+      viewers.keySet().removeIf(uuid -> Bukkit.getPlayer(uuid) == null);
+      activeBossBars.keySet().retainAll(viewers.keySet());
+      pruneAt = Math.max(PRUNE_THRESHOLD, viewers.size() * 2);
+    }
+  }
+
+  int remembered() {
+    return activeBossBars.size();
   }
 
   public void showTimed(Player player, String text, int durationTicks) {
@@ -120,6 +140,7 @@ public class BossBarHelper {
 
   private void hideIfCurrent(Player player, BossBar bossBar) {
     if (activeBossBars.remove(player.getUniqueId(), bossBar)) {
+      viewers.remove(player.getUniqueId());
       timers.remove(player.getUniqueId());
       player.hideBossBar(bossBar);
     }
@@ -146,7 +167,7 @@ public class BossBarHelper {
     Component message = Component.text(text + " (" + totalSeconds + "s)");
     BossBar bossBar = BossBar.bossBar(message, initialProgress, color, style);
     player.showBossBar(bossBar);
-    activeBossBars.put(player.getUniqueId(), bossBar);
+    remember(player, bossBar);
 
     final int[] remaining = {totalSeconds};
     Runnable step =
@@ -219,6 +240,7 @@ public class BossBarHelper {
   public void hide(Player player) {
     cancelTimer(player);
     BossBar bossBar = activeBossBars.remove(player.getUniqueId());
+    viewers.remove(player.getUniqueId());
     if (bossBar != null) {
       player.hideBossBar(bossBar);
     }
@@ -231,7 +253,8 @@ public class BossBarHelper {
   }
 
   public boolean isShowing(Player player) {
-    return activeBossBars.containsKey(player.getUniqueId());
+    WeakReference<Player> viewer = viewers.get(player.getUniqueId());
+    return viewer != null && viewer.get() == player;
   }
 
   public void broadcast(String text) {
