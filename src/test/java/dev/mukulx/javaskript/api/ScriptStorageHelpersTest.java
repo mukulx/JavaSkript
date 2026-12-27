@@ -85,6 +85,18 @@ class ScriptStorageHelpersTest {
   }
 
   @Test
+  void aSimilarTableNameIsNotTheSameTable() {
+    DatabaseHelper database = new DatabaseHelper(plugin, "Shop.java");
+    database.createTable("userXdata", "id INTEGER");
+
+    assertFalse(database.tableExists("user_data")); // _ is a wildcard in SQL patterns
+    assertTrue(database.createTable("user_data", "name TEXT"));
+    assertTrue(database.tableExists("USER_DATA"));
+    assertEquals(1, database.executeUpdate("INSERT INTO user_data (name) VALUES (?)", "a"));
+    database.close();
+  }
+
+  @Test
   void expiredCooldownsEnd() throws Exception {
     CooldownHelper cooldowns = new CooldownHelper(plugin, "Shop.java");
     UUID player = UUID.randomUUID();

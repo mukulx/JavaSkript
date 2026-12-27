@@ -246,8 +246,16 @@ public class DatabaseHelper {
       return false;
     }
 
-    try (ResultSet rs = connection.getMetaData().getTables(null, null, tableName, null)) {
-      return rs.next();
+    // Not from the driver's metadata, which takes the name for a pattern where _ is any character
+    try (PreparedStatement query =
+        connection.prepareStatement(
+            "SELECT 1 FROM (SELECT type, name FROM sqlite_master"
+                + " UNION ALL SELECT type, name FROM sqlite_temp_master)"
+                + " WHERE type IN ('table', 'view') AND name = ? COLLATE NOCASE")) {
+      query.setString(1, tableName);
+      try (ResultSet rs = query.executeQuery()) {
+        return rs.next();
+      }
     } catch (SQLException e) {
       plugin
           .getLogger()
