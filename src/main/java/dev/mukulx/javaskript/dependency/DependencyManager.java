@@ -4,6 +4,7 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -38,6 +40,10 @@ public class DependencyManager {
   // The server provides these; a second copy inside a script only causes class conflicts
   private static final Set<String> PROVIDED_GROUPS =
       Set.of("org.slf4j", "org.bukkit", "org.spigotmc", "io.papermc.paper");
+
+  private static final int ATTEMPTS = 4;
+  // Too many requests, and the errors of a server that is overloaded or restarting
+  private static final Set<Integer> BUSY = Set.of(429, 502, 503, 504);
 
   private final JavaSkriptPlugin plugin;
   private final String repository;
@@ -278,7 +284,7 @@ public class DependencyManager {
     // Unique name, so two scripts resolving the same artifact never write the same temp file
     Path temp = Files.createTempFile(directory.toPath(), local.getName(), ".tmp");
     try {
-      try (InputStream in = openConnection(url).getInputStream()) {
+      try (InputStream in = open(url)) {
         Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
       }
       if (Files.size(temp) == 0) {
@@ -300,12 +306,27 @@ public class DependencyManager {
     }
   }
 
-  /** Open a connection that can never hang a script load indefinitely. */
-  private URLConnection openConnection(String url) throws IOException {
-    URLConnection connection = URI.create(url).toURL().openConnection();
-    connection.setConnectTimeout(10_000);
-    connection.setReadTimeout(30_000);
-    return connection;
+  /** Start a download, and ask again a little later if the repository is busy for the moment. */
+  private InputStream open(String url) throws IOException {
+    for (int attempt = 1; ; attempt++) {
+      URLConnection connection = URI.create(url).toURL().openConnection();
+      // So it can never hang a script load indefinitely
+      connection.setConnectTimeout(10_000);
+      connection.setReadTimeout(30_000);
+      if (attempt == ATTEMPTS
+          || !(connection instanceof HttpURLConnection http)
+          || !BUSY.contains(http.getResponseCode())) {
+        return connection.getInputStream();
+      }
+      long seconds = Math.clamp(connection.getHeaderFieldInt("Retry-After", attempt), 0, 10);
+      http.disconnect();
+      try {
+        TimeUnit.SECONDS.sleep(seconds);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IOException("interrupted while waiting for " + url, e);
+      }
+    }
   }
 
   /**
@@ -315,7 +336,7 @@ public class DependencyManager {
    */
   private void verifyChecksum(Path file, String url) throws IOException {
     String expected;
-    try (InputStream in = openConnection(url + ".sha1").getInputStream()) {
+    try (InputStream in = open(url + ".sha1")) {
       expected = new String(in.readNBytes(256), StandardCharsets.UTF_8).trim();
     } catch (IOException e) {
       plugin.getLogger().warning("No published checksum for " + url + ", skipping verification");

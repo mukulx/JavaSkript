@@ -36,6 +36,7 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - `PermissionExample`, `PlaceholderExample` and `SchedulerExample` do their setup when they are loaded later, not only at server start
 
 - `/team join` of a full team showed `{max}` instead of the limit, an expired invite showed `{team}`, and invites show the team's name instead of its id
+- A script no longer fails to load because Maven Central is busy for a moment while a library downloads
 
 ### Changed
 - All bundled examples extend `Script` and are about a third of their old size. Some of their commands changed; example files already on a server stay as they are

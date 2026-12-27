@@ -5,12 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.sun.net.httpserver.HttpServer;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.TestPlugin;
 import java.io.File;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -126,6 +130,38 @@ class DependencyManagerTest {
     publish("b", "1", true, dependencies(dependency("unwanted", "1", "")));
 
     assertEquals(List.of("g-a-1.jar", "g-b-1.jar"), names(manager.resolveDependency("g:a:1")));
+  }
+
+  @Test
+  void asksABusyRepositoryAgain() throws Exception {
+    publish("a", "1", true, "");
+    Map<String, Integer> requests = new ConcurrentHashMap<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          Path file = repository.resolve(path.substring(1));
+          exchange.getResponseHeaders().add("Retry-After", "0");
+          if (requests.merge(path, 1, Integer::sum) < 3) {
+            exchange.sendResponseHeaders(429, -1);
+          } else if (Files.exists(file)) {
+            exchange.sendResponseHeaders(200, 0);
+            Files.copy(file, exchange.getResponseBody());
+          } else {
+            exchange.sendResponseHeaders(404, -1);
+          }
+          exchange.close();
+        });
+    server.start();
+    try {
+      String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+      List<File> files = new DependencyManager(plugin, url).resolveDependency("g:a:1");
+      assertEquals(List.of("g-a-1.jar"), names(files));
+      assertEquals(3, requests.get("/g/a/1/a-1.jar"));
+    } finally {
+      server.stop(0);
+    }
   }
 
   @Test
