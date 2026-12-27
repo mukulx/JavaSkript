@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.sidebar;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Optional;
 import net.kyori.adventure.text.Component;
@@ -133,12 +134,26 @@ final class SidebarPackets implements SidebarManager.Screen {
   }
 
   private static void send(Player player, Object packet) throws ReflectiveOperationException {
-    Object handle = player.getClass().getMethod("getHandle").invoke(player);
-    Object connection = handle.getClass().getField("connection").get(handle);
-    if (connection == null) {
-      return; // already disconnected
+    Route route = Route.known;
+    if (route == null || route.player != player.getClass()) {
+      route = Route.find(player.getClass());
+      Route.known = route;
     }
-    Class<?> packetType = Class.forName("net.minecraft.network.protocol.Packet");
-    connection.getClass().getMethod("send", packetType).invoke(connection, packet);
+    Object connection = route.connection.get(route.handle.invoke(player));
+    if (connection != null) { // not already disconnected
+      route.send.invoke(connection, packet);
+    }
+  }
+
+  /** The way from a player to their connection. Looking it up takes longer than sending. */
+  private record Route(Class<?> player, Method handle, Field connection, Method send) {
+    static volatile Route known;
+
+    static Route find(Class<?> player) throws ReflectiveOperationException {
+      Method handle = player.getMethod("getHandle");
+      Field connection = handle.getReturnType().getField("connection");
+      Class<?> packet = Class.forName("net.minecraft.network.protocol.Packet");
+      return new Route(player, handle, connection, connection.getType().getMethod("send", packet));
+    }
   }
 }
