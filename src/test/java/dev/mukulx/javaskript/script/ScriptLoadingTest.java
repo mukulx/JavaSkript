@@ -7,15 +7,22 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.script.ScriptLoadResult.Status;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.action.DialogActionCallback;
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +32,7 @@ import org.bukkit.plugin.Plugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedStatic;
 
 /** Runs the real pipeline: ECJ compile, class loading, instance creation and unload. */
 class ScriptLoadingTest {
@@ -500,5 +508,83 @@ class ScriptLoadingTest {
     assertTrue(done.get());
     assertNotNull(manager.getScript("B"));
     assertNotNull(manager.getScript("C"));
+  }
+
+  /** Holds every button like the server does, for up to 12 hours. */
+  private static final List<DialogActionCallback> SERVER_BUTTONS = new ArrayList<>();
+
+  @Test
+  void unusedDialogButtonsDoNotKeepAnUnloadedScript() throws Exception {
+    SERVER_BUTTONS.clear();
+    File script =
+        write(
+            "Buttons.java",
+            """
+            import dev.mukulx.javaskript.api.dialog.DialogActions;
+            import java.lang.ref.WeakReference;
+            import java.time.Duration;
+            import java.util.ArrayList;
+            import java.util.List;
+            import java.util.function.Consumer;
+            import org.bukkit.entity.Player;
+
+            public class Buttons {
+              public static int pressed;
+              // One object for each button, which only its function holds on to
+              public static List<WeakReference<Object>> held = new ArrayList<>();
+              public void onEnable() {
+                DialogActions.custom((view, who) -> press(null));
+                Object a = hold();
+                DialogActions.custom((view, who) -> press(a));
+                Object b = hold();
+                DialogActions.custom((view, who) -> press(b), 5);
+                Object c = hold();
+                DialogActions.custom((view, who) -> press(c), 5, Duration.ofHours(1));
+                Object d = hold();
+                DialogActions.playerCallback((view, player) -> press(d));
+                Object e = hold();
+                Consumer<Player> press = player -> press(e);
+                DialogActions.playerAction(press);
+                DialogActions.playerAction(press.andThen(press));
+              }
+              private static Object hold() {
+                Object object = new Object();
+                held.add(new WeakReference<>(object));
+                return object;
+              }
+              private static void press(Object object) { pressed++; }
+            }
+            """);
+    try (MockedStatic<DialogAction> actions = mockStatic(DialogAction.class)) {
+      actions
+          .when(() -> DialogAction.customClick(any(DialogActionCallback.class), any()))
+          .thenAnswer(
+              call -> {
+                SERVER_BUTTONS.add(call.getArgument(0));
+                return null;
+              });
+      assertTrue(manager.loadScript(script));
+      assertEquals(7, SERVER_BUTTONS.size());
+      actions.clearInvocations(); // Mockito remembers the arguments
+    }
+
+    ScriptInstance instance = manager.getScript("Buttons");
+    SERVER_BUTTONS.get(0).accept(null, null);
+    assertEquals(1, field(instance, "pressed"), "a button in use must work");
+
+    Class<?> scriptClass = instance.getScriptClass();
+    assertTrue(manager.unloadScript("Buttons"));
+    for (DialogActionCallback button : SERVER_BUTTONS) {
+      button.accept(null, null);
+    }
+    assertEquals(1, scriptClass.getField("pressed").getInt(null), "the script is unloaded");
+    for (Object one : (List<?>) scriptClass.getField("held").get(null)) {
+      WeakReference<?> held = (WeakReference<?>) one;
+      for (int i = 0; i < 100 && held.get() != null; i++) {
+        System.gc();
+        Thread.sleep(10);
+      }
+      assertNull(held.get(), "a button still holds on to its script");
+    }
   }
 }

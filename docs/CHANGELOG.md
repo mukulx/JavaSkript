@@ -35,6 +35,7 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - `SoundExample` no longer freezes the server and `/ruby` of `ResourcePackExample` works
 - `PermissionExample`, `PlaceholderExample` and `SchedulerExample` do their setup when they are loaded later, not only at server start
 
+- Dialog buttons nobody pressed kept an unloaded script in memory for up to 12 hours, and pressing one still ran its old code. They do nothing now
 - `/team` only worked for operators, because its permission `javaskript.team` was never declared. Everyone may use it now; take the permission away to forbid it
 - `/team create` said twice that the team was created
 - `/team join` of a full team showed `{max}` instead of the limit, an expired invite showed `{team}`, and invites show the team's name instead of its id

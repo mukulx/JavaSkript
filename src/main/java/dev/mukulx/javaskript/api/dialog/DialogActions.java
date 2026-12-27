@@ -46,42 +46,57 @@ public final class DialogActions {
 
   /** Runs a server-side callback once. */
   public static DialogAction custom(DialogActionCallback callback) {
-    return DialogAction.customClick(callback, defaultOptions(1));
+    return custom(callback, 1);
   }
 
   /** Runs a server-side callback with a Player-friendly lambda. */
   public static DialogAction playerCallback(PlayerCallback callback) {
-    return custom(
+    return once(
         (view, audience) -> {
           if (audience instanceof Player player && callback != null) {
             run(player, () -> callback.accept(view, player));
           } else {
             warnBeforeJoin(audience);
           }
-        });
+        },
+        callback);
   }
 
   /** Runs a server-side callback with a simple Consumer<Player>. */
   public static DialogAction playerAction(java.util.function.Consumer<Player> action) {
-    return custom(
+    return once(
         (view, audience) -> {
           if (audience instanceof Player player && action != null) {
             run(player, () -> action.accept(player));
           } else {
             warnBeforeJoin(audience);
           }
-        });
+        },
+        action);
   }
 
   /** Runs a server-side callback usable {@code uses} times. */
   public static DialogAction custom(DialogActionCallback callback, int uses) {
-    return DialogAction.customClick(callback, defaultOptions(uses));
+    return custom(callback, uses, ClickCallback.DEFAULT_LIFETIME);
   }
 
   /** Runs a server-side callback with a custom lifetime. */
   public static DialogAction custom(DialogActionCallback callback, int uses, Duration lifetime) {
+    return tracked(callback, callback, uses, lifetime);
+  }
+
+  /**
+   * @param code the function of the script that the callback runs
+   */
+  private static DialogAction tracked(
+      DialogActionCallback callback, Object code, int uses, Duration lifetime) {
     return DialogAction.customClick(
-        callback, ClickCallback.Options.builder().uses(uses).lifetime(lifetime).build());
+        ScriptButtons.track(callback, code),
+        ClickCallback.Options.builder().uses(uses).lifetime(lifetime).build());
+  }
+
+  private static DialogAction once(DialogActionCallback callback, Object code) {
+    return tracked(callback, code, 1, ClickCallback.DEFAULT_LIFETIME);
   }
 
   /** Custom click identified by {@code Key}. */
@@ -117,13 +132,6 @@ public final class DialogActions {
             ScriptErrorFormatter.log(plugin, "a dialog button", t);
           }
         });
-  }
-
-  private static ClickCallback.Options defaultOptions(int uses) {
-    return ClickCallback.Options.builder()
-        .uses(uses)
-        .lifetime(ClickCallback.DEFAULT_LIFETIME)
-        .build();
   }
 
   @FunctionalInterface
