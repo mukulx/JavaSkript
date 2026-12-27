@@ -25,6 +25,19 @@ public class DatabaseHelper {
   private final String scriptName;
   private Connection connection;
   private boolean closed; // guarded by this
+  // Statements that are used again, without preparing them each time; guarded by this
+  private static final int KEPT_STATEMENTS = 32;
+  private final Map<String, PreparedStatement> statements =
+      new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, PreparedStatement> eldest) {
+          if (size() <= KEPT_STATEMENTS) {
+            return false;
+          }
+          closeQuietly(eldest.getValue());
+          return true;
+        }
+      };
   private final Set<String> warnedStatements = ConcurrentHashMap.newKeySet();
   // Async statements run one after another in the order they were issued
   private final Object queueLock = new Object();
@@ -121,6 +134,7 @@ public class DatabaseHelper {
   /** Close the database connection */
   public synchronized void disconnect() {
     try {
+      forgetStatements();
       if (connection != null && !connection.isClosed()) {
         connection.close();
         plugin.getLogger().info("[" + scriptName + "] Disconnected from database");
@@ -143,10 +157,20 @@ public class DatabaseHelper {
       return -1;
     }
 
-    try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-      setParameters(stmt, params);
-      return stmt.executeUpdate();
+    boolean kept = CHANGES_ROWS.matcher(sql).lookingAt();
+    if (!kept) {
+      forgetStatements(); // they may use the table that this one alters
+    }
+    try {
+      PreparedStatement stmt = prepare(sql, kept);
+      try {
+        setParameters(stmt, params);
+        return stmt.executeUpdate();
+      } finally {
+        release(sql, stmt, kept);
+      }
     } catch (SQLException e) {
+      forget(sql);
       plugin
           .getLogger()
           .log(Level.SEVERE, "[" + scriptName + "] Error executing update: " + sql, e);
@@ -168,26 +192,80 @@ public class DatabaseHelper {
       return results;
     }
 
-    try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-      setParameters(stmt, params);
-
-      try (ResultSet rs = stmt.executeQuery()) {
-        ResultSetMetaData meta = rs.getMetaData();
-        int columnCount = meta.getColumnCount();
-
-        while (rs.next()) {
-          Map<String, Object> row = new LinkedHashMap<>(); // keeps the column order
-          for (int i = 1; i <= columnCount; i++) {
-            row.put(meta.getColumnName(i), rs.getObject(i));
-          }
-          results.add(row);
+    // Not with *, whose columns change if someone else alters the table
+    boolean kept = READS_ROWS.matcher(sql).lookingAt() && sql.indexOf('*') < 0;
+    try {
+      PreparedStatement stmt = prepare(sql, kept);
+      try {
+        setParameters(stmt, params);
+        try (ResultSet rs = stmt.executeQuery()) {
+          readRows(rs, results);
         }
+      } finally {
+        release(sql, stmt, kept);
       }
     } catch (SQLException e) {
+      forget(sql);
       plugin.getLogger().log(Level.SEVERE, "[" + scriptName + "] Error executing query: " + sql, e);
     }
 
     return results;
+  }
+
+  private static void readRows(ResultSet rs, List<Map<String, Object>> results)
+      throws SQLException {
+    ResultSetMetaData meta = rs.getMetaData();
+    String[] names = new String[meta.getColumnCount()];
+    for (int i = 0; i < names.length; i++) {
+      names[i] = meta.getColumnName(i + 1);
+    }
+
+    while (rs.next()) {
+      Map<String, Object> row = new LinkedHashMap<>(); // keeps the column order
+      for (int i = 0; i < names.length; i++) {
+        row.put(names[i], rs.getObject(i + 1));
+      }
+      results.add(row);
+    }
+  }
+
+  private static final java.util.regex.Pattern CHANGES_ROWS =
+      java.util.regex.Pattern.compile("(?i)\\s*(?:insert|update|delete|replace)\\s");
+  private static final java.util.regex.Pattern READS_ROWS =
+      java.util.regex.Pattern.compile("(?i)\\s*select\\s");
+
+  private PreparedStatement prepare(String sql, boolean kept) throws SQLException {
+    // Taken out while it runs, so nothing closes it meanwhile
+    PreparedStatement known = kept ? statements.remove(sql) : null;
+    return known != null ? known : connection.prepareStatement(sql);
+  }
+
+  private void release(String sql, PreparedStatement statement, boolean keep) throws SQLException {
+    if (!keep) {
+      statement.close();
+      return;
+    }
+    statement.clearParameters();
+    statements.put(sql, statement);
+  }
+
+  private void forget(String sql) {
+    closeQuietly(statements.remove(sql));
+  }
+
+  private void forgetStatements() {
+    statements.values().forEach(DatabaseHelper::closeQuietly);
+    statements.clear();
+  }
+
+  private static void closeQuietly(PreparedStatement statement) {
+    try {
+      if (statement != null) {
+        statement.close();
+      }
+    } catch (SQLException ignored) {
+      // It is not used anymore
+    }
   }
 
   /** Execute a query off-thread and deliver its result on the global server scheduler. */

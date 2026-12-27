@@ -97,6 +97,31 @@ class ScriptStorageHelpersTest {
   }
 
   @Test
+  void statementsFollowChangesOfTheTable() {
+    DatabaseHelper database = new DatabaseHelper(plugin, "Shop.java");
+    String insert = "INSERT INTO things (id) VALUES (?)";
+    String select = "SELECT id FROM things WHERE id = ?";
+    for (int round = 1; round <= 2; round++) {
+      database.createTable("things", "id INTEGER UNIQUE");
+      assertEquals(1, database.executeUpdate(insert, 1));
+      assertEquals(-1, database.executeUpdate(insert, 1)); // taken; the next one still works
+      assertEquals(1, database.executeUpdate(insert, 2));
+      assertEquals(List.of(Map.of("id", 2)), database.executeQuery(select, 2));
+      assertEquals(List.of(), database.executeQuery(select, 3));
+      database.executeUpdate("ALTER TABLE things ADD COLUMN extra TEXT DEFAULT 'x'");
+      assertEquals(
+          List.of(Map.of("id", 1, "extra", "x")),
+          database.executeQuery("SELECT * FROM things WHERE id = ?", 1));
+      assertTrue(database.executeUpdate("DROP TABLE things") >= 0);
+      assertFalse(database.tableExists("things"));
+    }
+    for (int i = 0; i < 100; i++) { // more different statements than are kept
+      assertEquals(i, database.querySingle("SELECT " + i + " AS number"));
+    }
+    database.close();
+  }
+
+  @Test
   void expiredCooldownsEnd() throws Exception {
     CooldownHelper cooldowns = new CooldownHelper(plugin, "Shop.java");
     UUID player = UUID.randomUUID();
