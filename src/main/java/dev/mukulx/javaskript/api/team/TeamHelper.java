@@ -1243,7 +1243,7 @@ public class TeamHelper implements Listener {
     if (kickerUuid == null) {
       return "Console";
     }
-    String name = Bukkit.getOfflinePlayer(kickerUuid).getName();
+    String name = dev.mukulx.javaskript.util.PlayerNames.get(kickerUuid);
     return name != null ? name : kickerUuid.toString();
   }
 

@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api.team;
 
+import dev.mukulx.javaskript.util.PlayerNames;
 import java.util.Objects;
 import java.util.UUID;
 import org.bukkit.Bukkit;
@@ -87,11 +88,7 @@ public class TeamMember {
    * @return player name or UUID string if unavailable
    */
   public String getName() {
-    Player player = getPlayer();
-    if (player != null) {
-      return player.getName();
-    }
-    String offlineName = getOfflinePlayer().getName();
+    String offlineName = PlayerNames.get(uuid);
     return offlineName != null ? offlineName : uuid.toString();
   }
 

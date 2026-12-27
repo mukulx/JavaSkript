@@ -5,6 +5,7 @@ import dev.mukulx.javaskript.api.message.MessageManager;
 import dev.mukulx.javaskript.api.team.Team;
 import dev.mukulx.javaskript.api.team.TeamRole;
 import dev.mukulx.javaskript.api.team.Teams;
+import dev.mukulx.javaskript.util.PlayerNames;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -15,7 +16,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -338,10 +338,10 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
     } else {
       // Check offline members
       for (UUID uuid : team.getMemberUuids()) {
-        OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
-        if (args[1].equalsIgnoreCase(op.getName())) {
+        String name = PlayerNames.get(uuid);
+        if (args[1].equalsIgnoreCase(name)) {
           targetUuid = uuid;
-          targetName = op.getName();
+          targetName = name;
           break;
         }
       }
@@ -578,8 +578,8 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
       team = ownOpt.get();
     }
 
-    OfflinePlayer leaderPlayer = Bukkit.getOfflinePlayer(team.getLeader());
-    String leaderName = leaderPlayer.getName() != null ? leaderPlayer.getName() : "Unknown";
+    String knownLeader = PlayerNames.get(team.getLeader());
+    String leaderName = knownLeader != null ? knownLeader : "Unknown";
     String safeTeamName = MessageManager.escapeMiniMessage(team.getName());
     String safeTeamId = MessageManager.escapeMiniMessage(team.getId());
     String safeLeader = MessageManager.escapeMiniMessage(leaderName);
@@ -664,10 +664,9 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
           List<String> members = new ArrayList<>();
           for (UUID uuid : teamOpt.get().getMemberUuids()) {
             if (!uuid.equals(player.getUniqueId())) {
-              OfflinePlayer op = Bukkit.getOfflinePlayer(uuid);
-              if (op.getName() != null
-                  && op.getName().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                members.add(op.getName());
+              String name = PlayerNames.get(uuid);
+              if (name != null && name.toLowerCase(Locale.ROOT).startsWith(prefix)) {
+                members.add(name);
               }
             }
           }

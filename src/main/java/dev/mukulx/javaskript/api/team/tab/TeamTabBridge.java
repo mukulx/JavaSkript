@@ -4,6 +4,7 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.PlaceholderHelper;
 import dev.mukulx.javaskript.api.team.Team;
 import dev.mukulx.javaskript.api.team.TeamRole;
+import dev.mukulx.javaskript.util.PlayerNames;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,7 +13,6 @@ import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.Scoreboard;
 
@@ -154,8 +154,8 @@ public class TeamTabBridge {
               .apply(player.getUniqueId())
               .map(
                   t -> {
-                    OfflinePlayer leader = Bukkit.getOfflinePlayer(t.getLeader());
-                    return leader.getName() != null ? leader.getName() : t.getLeader().toString();
+                    String leader = PlayerNames.get(t.getLeader());
+                    return leader != null ? leader : t.getLeader().toString();
                   })
               .orElse("");
         });
