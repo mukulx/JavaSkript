@@ -71,6 +71,7 @@ src/main/resources/examples/ (on GitHub)
 ├── SchedulerExample.java     # Task scheduling
 ├── ShopExample.java          # Short scripts: menu, sidebar, player data
 ├── FormExample.java          # Dialogs with icons, inputs and buttons
+├── BeforeJoinExample.java    # Dialogs before a player joins
 ├── ParticleExample.java      # Particles, shapes and running effects
 ├── GUIExample.java           # Interactive GUIs
 ├── PlaceholderExample.java   # Custom placeholders

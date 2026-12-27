@@ -9,6 +9,7 @@ Complete reference for all JavaSkript APIs available to scripts.
 - [Sidebar](#sidebar)
 - [Icons in Text](#icons)
 - [Form (Dialogs)](#form)
+- [Dialogs Before Joining](#dialogs-before-joining)
 - [Particles](#particles)
 
 1. [ScriptScheduler & Tasks](#scriptscheduler)
@@ -209,6 +210,78 @@ Values are checked on the server: a slider is within its range, a choice is one 
 - To open a dialog of another plugin from a button, call `dialogs.close(player)` first; otherwise the form would close it.
 
 See `FormExample.java` for a hub with several forms.
+
+---
+
+## Dialogs Before Joining
+
+Show dialogs to players who are still connecting, before they are in the world. All dialog types and inputs work.
+
+```java
+dialogs
+    .beforeJoin(visitor ->
+        visitor.form("<gold>Welcome")
+            .textField("nick", "Nickname", visitor.name(), 16)
+            .toggle("rules", "I accept the rules", false)
+            .button("Join", answers -> {
+              if (answers.bool("rules")) {
+                visitor.allow();
+              } else {
+                answers.retry("<red>Please accept the rules");   // Keeps what was typed
+              }
+            })
+            .open())
+    .skipIf(visitor -> data(visitor).getBoolean("welcomed"))
+    .timeout(60, "<red>You took too long");
+```
+
+There is no `Player` yet, so the script gets a `JoiningPlayer`. A player for whom the script shows nothing joins right away.
+
+**Settings** of `dialogs.beforeJoin(...)`
+- `skipIf(visitor -> ...)` - Let some players in without asking
+- `timeout(seconds)`, `timeout(seconds, message)` - Time for all screens of this script, 120 seconds if not set. Then the player is disconnected.
+- `order(number)` - Lower numbers are asked first. Screens of several scripts are shown one after another.
+- `remove()` - Stop asking
+
+**JoiningPlayer**
+- `id()`, `name()`, `locale()`, `address()`, `offline()` and Paper's own `connection()`
+- `allow()` - This script is done and the player may join
+- `kick(message)` - Disconnect the player
+- `form(title)` - A form with the methods of [Form](#form). Its buttons get no player: `button(text, () -> ...)` or `button(text, answers -> ...)`. Show it with `open()`.
+- `show(dialog)` - Any dialog of the [builders](#dialoghelper), see below
+- `answers()` - What was filled in on all screens so far. `remember(key, value)` adds something and `forget(key)` drops it, for example a password.
+- `onJoin(player -> ...)` - Runs with the real player as soon as they have joined
+
+**Steps:** a button can open another form, and `back(form)` lets the last button go back. What was typed stays. A button that decides nothing and opens nothing shows the same screen again, so nobody is stuck. The last button and Esc disconnect the player unless `back(...)` or `onClose(...)` is set.
+
+**Builders:** make the buttons with `visitor.button(text, ...)`, or use `visitor.action(...)` where a builder takes an action. Buttons with a `Player` do not work before joining.
+
+```java
+visitor.show(dialogs.confirmation("Rules", "No cheating, no griefing.")
+    .onYes(visitor.button("I agree", visitor::allow))
+    .onNo(visitor.button("Leave", () -> visitor.kick("See you!"))));
+```
+
+**After joining:** `dialogs.joinAnswers(player)` has the answers for this script until the player leaves. `has(key)` is false for a player who was not asked.
+
+```java
+on(PlayerJoinEvent.class, e -> {
+  Answers answers = dialogs.joinAnswers(e.getPlayer());
+  if (answers.has("nick")) {
+    e.getPlayer().displayName(Component.text(answers.text("nick")));
+  }
+});
+```
+
+**Good to know**
+- Handlers run in the background, one at a time for each player. They may wait for a database or website, but must not touch the world.
+- After an error in a button the player can try again. After an error before the first screen they are disconnected, so an error never lets anyone past a check.
+- When the script reloads or unloads, players it is asking are disconnected and asked to join again.
+- The game does not know enchantments, armor trims and other things of the server yet. `item(...)` of a form shows enchanted items with a glow only. On 1.21.11 a dialog list needs at least two dialogs.
+- Text that a player types is visible on their screen, also for a password.
+- The texts for a timeout, reload or error are in `messages.yml` under `before-join`.
+
+See `BeforeJoinExample.java`.
 
 ---
 
@@ -1924,6 +1997,8 @@ dialog.input(player, "Enter Nickname", "Type your new name:", (val, p) -> {
     p.sendMessage("New nickname: " + val);
 });
 ```
+
+`dialog.beforeJoin(...)` shows dialogs [before a player joins](#dialogs-before-joining).
 
 #### Fluent Custom Dialogs
 ```java

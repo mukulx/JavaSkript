@@ -6,6 +6,7 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 
 ### Added
 - **Particles:** `particle(player, "dust red size:2 circle:2")` shows every particle of 1.21.11 to 26.4.1 with all its options, as shapes and as effects that run, follow players and can be changed or removed at any time
+- **Dialogs before joining:** `dialogs.beforeJoin(visitor -> ...)` shows every kind of dialog and input to players who are still connecting. Scripts let them in, disconnect them or show the next screen, and read the answers after they joined
 - `ScriptScheduler`: tasks at a location or entity that repeat, for Folia
 
 ### Performance

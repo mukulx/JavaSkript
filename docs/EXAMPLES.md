@@ -589,6 +589,7 @@ For more ready-to-use examples, check the [src/main/resources/examples](../src/m
 - **SchedulerExample.java** - Task scheduling
 - **ShopExample.java** - Shop, sidebar and saved player data in one short script
 - **FormExample.java** - Dialogs with icons, inputs, pages and input checks
+- **BeforeJoinExample.java** - Dialogs before a player joins
 - **ParticleExample.java** - Particles, shapes and running effects
 - **GUIExample.java** - Interactive GUIs
 - **PlaceholderExample.java** - Custom placeholders
