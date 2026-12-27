@@ -44,5 +44,11 @@ teams:
   bank-player-insufficient: "<red>You need {amount} to deposit that much.</red>"
   bank-unavailable: "<red>The team bank is unavailable right now.</red>"
 
+before-join:
+  timeout: "<red>You took too long. Please join again.</red>"
+  reload: "<red>The server was updated just now. Please join again.</red>"
+  error: "<red>Something went wrong. Please join again.</red>"
+  try-again: "<red>Something went wrong. Please try again.</red>"
+
 resource-packs:
   required-failed: "<red>This server requires its resource pack. Rejoin and accept it to play.</red>"

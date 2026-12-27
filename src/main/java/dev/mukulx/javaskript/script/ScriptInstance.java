@@ -125,7 +125,8 @@ public class ScriptInstance {
       context.own("action bars", actionBars::shutdown);
       this.bossBars = new BossBarHelper(plugin);
       context.own("boss bars", bossBars::hideAll);
-      this.dialog = plugin.getAPI().getDialogHelper();
+      this.dialog = new DialogHelper(plugin, scriptKey);
+      context.own("dialogs before joining", dialog::shutdown);
       this.pdc = plugin.getAPI().getPDCHelper();
       this.holograms = new HologramHelper(plugin);
       context.own("holograms", holograms::removeAll);

@@ -4,6 +4,7 @@ import dev.mukulx.javaskript.api.JavaSkriptAPI;
 import dev.mukulx.javaskript.api.data.PlayerData;
 import dev.mukulx.javaskript.api.data.PlayerDataStore;
 import dev.mukulx.javaskript.api.dialog.FormViews;
+import dev.mukulx.javaskript.api.dialog.JoinDialogs;
 import dev.mukulx.javaskript.api.gui.GUIManager;
 import dev.mukulx.javaskript.api.sidebar.SidebarManager;
 import dev.mukulx.javaskript.command.DynamicCommandRegistry;
@@ -95,6 +96,13 @@ public final class JavaSkriptPlugin extends JavaPlugin {
 
       // Core engine lifecycle manager
       this.scriptManager = new ScriptManager(this);
+      try {
+        getServer()
+            .getPluginManager()
+            .registerEvents(new JoinDialogs(this, scriptManager::isLoadingAll), this);
+      } catch (Throwable t) {
+        getLogger().warning("Dialogs before joining are not available: " + t.getMessage());
+      }
       getServer().getPluginManager().registerEvents(scriptManager.getAlerts(), this);
 
       this.playerData = new PlayerDataStore(this);
@@ -229,6 +237,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
     try {
       dev.mukulx.javaskript.api.gui.GUIManager.closeAll();
       FormViews.closeAll();
+      JoinDialogs.closeAll();
     } catch (Throwable t) {
       debug("Error closing GUIs: " + t.getMessage());
     }
@@ -377,6 +386,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
 
   /** Compile while the server is still starting, and start the scripts on its first tick. */
   private void autoLoadScripts() {
+    scriptManager.expectScripts();
     CompletableFuture<Void> compiled = scriptManager.compileAhead(scriptManager.getScriptsFolder());
     ServerUtil.runLaterSync(
         this,

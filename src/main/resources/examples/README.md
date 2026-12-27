@@ -21,6 +21,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 - **SchedulerExample.java** - Repeating, delayed and background tasks
 - **ShopExample.java** - Start here: a shop, a sidebar and saved player data in one short script without imports
 - **FormExample.java** - Dialogs with icons, inputs, pages and input checks in one short script
+- **BeforeJoinExample.java** - Dialogs before a player joins: rules, a form and what they answered
 - **GUIExample.java** - Menus with pages, a back button and clickable items
 - **DialogExample.java** - Native Minecraft dialogs (alerts, confirmations, multi-action menus, forms)
 - **PDCExample.java** - PersistentDataContainer (PDC / NBT) on items and entities
@@ -80,7 +81,8 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 | Database (HikariCP) | ExtraInventory |
 | Scheduler | SchedulerExample |
 | Menus | GUIExample, ShopExample |
-| Paper Dialogs | DialogExample |
+| Paper Dialogs | FormExample, DialogExample |
+| Dialogs before joining | BeforeJoinExample |
 | PersistentData (PDC) | PDCExample |
 | Particles | ParticleExample |
 | Modern Holograms | HologramExample |

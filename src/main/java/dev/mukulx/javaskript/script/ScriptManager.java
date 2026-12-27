@@ -63,7 +63,10 @@ public class ScriptManager {
   private final Map<File, Ahead> ahead = new ConcurrentHashMap<>();
   // How long one tick may spend on a batch; the rest of the 50 ms belongs to the server
   long batchNanosPerTick = 20_000_000L;
-  private Batch batch; // guarded by this
+  private volatile Batch batch; // changed only while this is locked
+  // Above 0 while scripts that should be running may not be, as they are being replaced
+  private final AtomicInteger replacing = new AtomicInteger();
+  private volatile boolean starting;
 
   private record Ahead(
       long lastModified, long length, String source, String base, String fingerprint) {
@@ -476,7 +479,30 @@ public class ScriptManager {
   // Loading
   // ==========================================
 
+  /**
+   * Whether scripts are being loaded or replaced, so that some may be missing for a moment. May be
+   * called from any thread.
+   */
+  public boolean isLoadingAll() {
+    return batch != null || starting || replacing.get() > 0;
+  }
+
+  /** Scripts will be loaded soon with {@link #loadAllScripts}, when the server starts. */
+  public void expectScripts() {
+    starting = true;
+  }
+
   public void loadAllScripts() {
+    replacing.incrementAndGet();
+    try {
+      loadAllScriptsNow();
+    } finally {
+      starting = false;
+      replacing.decrementAndGet();
+    }
+  }
+
+  private void loadAllScriptsNow() {
     cancelBatch(); // this loads everything the batch had left
     if (!scriptsFolder.exists() || !scriptsFolder.isDirectory()) {
       plugin.getLogger().warning("Scripts folder does not exist!");
@@ -1142,6 +1168,16 @@ public class ScriptManager {
    */
   private boolean activate(Prepared prepared, Compiled compiled, List<File> dependencyFiles)
       throws Exception {
+    replacing.incrementAndGet();
+    try {
+      return activateNow(prepared, compiled, dependencyFiles);
+    } finally {
+      replacing.decrementAndGet();
+    }
+  }
+
+  private boolean activateNow(Prepared prepared, Compiled compiled, List<File> dependencyFiles)
+      throws Exception {
     Map<String, byte[]> compiledClasses = compiled.result().classes();
     String scriptKey = prepared.key();
     File scriptFile = prepared.file();
@@ -1347,6 +1383,15 @@ public class ScriptManager {
   }
 
   public void reloadAllScripts() {
+    replacing.incrementAndGet();
+    try {
+      reloadAllScriptsNow();
+    } finally {
+      replacing.decrementAndGet();
+    }
+  }
+
+  private void reloadAllScriptsNow() {
     plugin.debug("Reloading all scripts...");
 
     List<String> scriptNames = new ArrayList<>(loadedScripts.keySet());
@@ -1572,6 +1617,7 @@ public class ScriptManager {
       "Example.java",
       "ShopExample.java",
       "FormExample.java",
+      "BeforeJoinExample.java",
       "ActionBarExample.java",
       "AnnounceCommand.java",
       "BossBarExample.java",

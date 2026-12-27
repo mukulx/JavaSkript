@@ -84,10 +84,10 @@ public final class NoticeDialogBuilder extends BaseDialogBuilder<NoticeDialogBui
     if (button == null) {
       type = DialogType.notice();
     } else if (inputs.isEmpty()) {
-      type = DialogType.notice(button);
+      type = DialogType.notice(made(button));
     } else {
       // Esc presses the button of a notice, which would submit what the player wanted to discard
-      type = DialogType.multiAction(List.of(button), null, 1);
+      type = DialogType.multiAction(List.of(made(button)), null, 1);
     }
     return Dialog.create(b -> b.empty().base(buildBase()).type(type));
   }

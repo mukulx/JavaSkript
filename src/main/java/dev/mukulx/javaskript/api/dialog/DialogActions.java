@@ -6,6 +6,7 @@ import dev.mukulx.javaskript.util.ServerUtil;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.action.DialogActionCallback;
 import java.time.Duration;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import net.kyori.adventure.text.event.ClickCallback;
@@ -54,6 +55,8 @@ public final class DialogActions {
         (view, audience) -> {
           if (audience instanceof Player player && callback != null) {
             run(player, () -> callback.accept(view, player));
+          } else {
+            warnBeforeJoin(audience);
           }
         });
   }
@@ -64,6 +67,8 @@ public final class DialogActions {
         (view, audience) -> {
           if (audience instanceof Player player && action != null) {
             run(player, () -> action.accept(player));
+          } else {
+            warnBeforeJoin(audience);
           }
         });
   }
@@ -87,6 +92,16 @@ public final class DialogActions {
   /** Custom click identified by {@code Key} with extra NBT. */
   public static DialogAction identifier(Key id, BinaryTagHolder additions) {
     return DialogAction.customClick(id, additions);
+  }
+
+  private static void warnBeforeJoin(Audience audience) {
+    if (!(audience instanceof Player)) {
+      JavaSkriptPlugin.getInstance()
+          .getLogger()
+          .warning(
+              "A dialog button needs a Player, but they have not joined yet."
+                  + " Make buttons for dialogs before joining with visitor.button(...)");
+    }
   }
 
   /** Run a handler on the thread of the player and report its errors. */

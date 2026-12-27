@@ -5,6 +5,7 @@ import dev.mukulx.javaskript.api.command.CommandBuilder;
 import dev.mukulx.javaskript.api.command.CommandHelper;
 import dev.mukulx.javaskript.api.data.PlayerData;
 import dev.mukulx.javaskript.api.dialog.Form;
+import dev.mukulx.javaskript.api.dialog.JoiningPlayer;
 import dev.mukulx.javaskript.api.economy.EconomyHelper;
 import dev.mukulx.javaskript.api.event.EventHelper;
 import dev.mukulx.javaskript.api.event.EventSubscription;
@@ -205,6 +206,11 @@ public abstract class Script {
   /** Saved values of a player, shared by all scripts. */
   protected PlayerData data(OfflinePlayer player) {
     return PlayerData.of(player);
+  }
+
+  /** Saved values of someone who has not joined yet. */
+  protected PlayerData data(JoiningPlayer visitor) {
+    return PlayerData.of(visitor.id());
   }
 
   /** The players with the highest value, best first. */

@@ -52,9 +52,14 @@ public final class DialogListBuilder extends BaseDialogBuilder<DialogListBuilder
   }
 
   @Override
+  boolean hasDialogsInside() {
+    return !dialogs.isEmpty();
+  }
+
+  @Override
   public Dialog build() {
     RegistrySet<Dialog> set = RegistrySet.valueSet(RegistryKey.DIALOG, dialogs);
-    DialogType type = DialogType.dialogList(set, exitAction, columns, buttonWidth);
+    DialogType type = DialogType.dialogList(set, made(exitAction), columns, buttonWidth);
     return Dialog.create(b -> b.empty().base(buildBase()).type(type));
   }
 }

@@ -145,7 +145,9 @@ public final class MultiActionDialogBuilder extends BaseDialogBuilder<MultiActio
 
   @Override
   public Dialog build() {
-    DialogType type = DialogType.multiAction(actions, exitAction, columns);
+    DialogType type =
+        DialogType.multiAction(
+            actions.stream().map(this::made).toList(), made(exitAction), columns);
     return Dialog.create(b -> b.empty().base(buildBase()).type(type));
   }
 }

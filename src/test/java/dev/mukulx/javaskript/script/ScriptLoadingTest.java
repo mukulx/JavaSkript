@@ -400,9 +400,11 @@ class ScriptLoadingTest {
     assertNotNull(manager.getScript("B"), "the order of @LoadAfter is kept");
     assertNull(manager.getScript("A"));
     assertNull(done.get());
+    assertTrue(manager.isLoadingAll());
     runServerTasks();
 
     assertEquals(2, done.get());
+    assertFalse(manager.isLoadingAll());
     assertNotSame(before, manager.getScript("A"));
   }
 

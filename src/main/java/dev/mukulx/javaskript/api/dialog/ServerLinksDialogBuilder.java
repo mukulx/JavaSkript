@@ -33,7 +33,7 @@ public final class ServerLinksDialogBuilder extends BaseDialogBuilder<ServerLink
 
   @Override
   public Dialog build() {
-    DialogType type = DialogType.serverLinks(exitAction, columns, buttonWidth);
+    DialogType type = DialogType.serverLinks(made(exitAction), columns, buttonWidth);
     return Dialog.create(b -> b.empty().base(buildBase()).type(type));
   }
 }

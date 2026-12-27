@@ -2,14 +2,17 @@ package dev.mukulx.javaskript.api.dialog;
 
 import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.DialogBase.DialogAfterAction;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.input.SingleOptionDialogInput;
 import io.papermc.paper.registry.data.dialog.input.TextDialogInput;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
@@ -234,6 +237,66 @@ public abstract class BaseDialogBuilder<B extends BaseDialogBuilder<B>> {
       String key, Component label, List<SingleOptionDialogInput.OptionEntry> entries) {
     this.inputs.add(DialogInputs.option(key, label, entries));
     return self();
+  }
+
+  // Set while the dialog is built for someone who has not joined yet
+  private UnaryOperator<DialogAction> beforeJoin;
+  private boolean leadsOn;
+
+  /**
+   * Build the dialog so that it stays on the screen until the server answers, as someone who has
+   * not joined yet sees nothing at all behind it.
+   *
+   * @param notice a message on top, or null
+   * @param ours the action to use for one made with {@link JoiningPlayer#action}, or null if it is
+   *     another one
+   */
+  final synchronized Dialog buildBeforeJoin(Component notice, UnaryOperator<DialogAction> ours) {
+    boolean oldEscape = canCloseWithEscape;
+    boolean oldPause = pause;
+    DialogAfterAction oldAfterAction = afterAction;
+    if (notice != null) {
+      bodies.addFirst(DialogBodies.text(notice, Form.TEXT_WIDTH));
+    }
+    beforeJoin = ours;
+    leadsOn = false;
+    canCloseWithEscape = false;
+    pause = false;
+    afterAction = DialogAfterAction.NONE;
+    try {
+      Dialog dialog = build();
+      if (!leadsOn && !hasDialogsInside()) {
+        throw new IllegalStateException(
+            "No button of this dialog lets the player go on. Make one with visitor.button(...)");
+      }
+      return dialog;
+    } finally {
+      canCloseWithEscape = oldEscape;
+      pause = oldPause;
+      afterAction = oldAfterAction;
+      beforeJoin = null;
+      if (notice != null) {
+        bodies.removeFirst();
+      }
+    }
+  }
+
+  /** Whether buttons may be in other dialogs that this one opens. */
+  boolean hasDialogsInside() {
+    return false;
+  }
+
+  /** The button to send. Every builder passes its buttons through this. */
+  final ActionButton made(ActionButton button) {
+    DialogAction action =
+        button != null && beforeJoin != null && button.action() != null
+            ? beforeJoin.apply(button.action())
+            : null;
+    if (action == null) {
+      return button;
+    }
+    leadsOn = true;
+    return ActionButton.create(button.label(), button.tooltip(), button.width(), action);
   }
 
   /** Build the DialogBase instance. */

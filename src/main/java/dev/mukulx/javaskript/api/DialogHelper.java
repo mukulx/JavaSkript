@@ -25,9 +25,55 @@ import org.bukkit.entity.Player;
 public class DialogHelper {
 
   private final JavaSkriptPlugin plugin;
+  private final String scriptKey;
+  private volatile boolean closed;
 
+  /** For other plugins. Scripts have one of their own. */
   public DialogHelper(JavaSkriptPlugin plugin) {
+    this(plugin, "a plugin");
+  }
+
+  public DialogHelper(JavaSkriptPlugin plugin, String scriptKey) {
     this.plugin = plugin;
+    this.scriptKey = scriptKey;
+  }
+
+  // ==========================================
+  // Before joining
+  // ==========================================
+
+  /**
+   * Show screens to everyone who connects, before they are in the world.
+   *
+   * <pre>{@code
+   * dialogs.beforeJoin(visitor ->
+   *     visitor.form("<gold>Welcome")
+   *         .textField("nick", "Nickname")
+   *         .button("Join", visitor::allow)
+   *         .open());
+   * }</pre>
+   *
+   * <p>The handler runs in the background. A player for whom it shows nothing joins right away.
+   */
+  public BeforeJoin beforeJoin(Consumer<JoiningPlayer> handler) {
+    if (closed) {
+      throw new IllegalStateException("The script was unloaded");
+    }
+    return JoinDialogs.add(scriptKey, handler);
+  }
+
+  /**
+   * What an online player filled in for this script before they joined. It is empty for those who
+   * were not asked, see {@link Answers#has}.
+   */
+  public Answers joinAnswers(Player player) {
+    return JoinDialogs.answers(scriptKey, player);
+  }
+
+  /** Stop asking players before they join. Runs when the script unloads. */
+  public void shutdown() {
+    closed = true;
+    JoinDialogs.removeAllOf(scriptKey);
   }
 
   // ==========================================

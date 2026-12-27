@@ -95,7 +95,7 @@ public final class ConfirmationDialogBuilder extends BaseDialogBuilder<Confirmat
   public Dialog build() {
     ActionButton yesButton = (yes != null) ? yes : DialogButtons.of(Component.text("Yes"));
     ActionButton noButton = (no != null) ? no : DialogButtons.of(Component.text("No"));
-    DialogType type = DialogType.confirmation(yesButton, noButton);
+    DialogType type = DialogType.confirmation(made(yesButton), made(noButton));
     return Dialog.create(b -> b.empty().base(buildBase()).type(type));
   }
 }
