@@ -198,15 +198,8 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
       return;
     }
 
-    Team team = Teams.create(id, name, player);
-    if (team != null) {
-      messages.send(
-          player,
-          "teams.created",
-          "<green>Team <color:#FF8C00>{team}</color> has been created!</green>",
-          "{team}",
-          team.getName());
-    } else {
+    // Teams.create tells the player that it worked
+    if (Teams.create(id, name, player) == null) {
       player.sendMessage(messages.parse("<red>Failed to create team.</red>"));
     }
   }

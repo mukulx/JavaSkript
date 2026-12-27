@@ -20,6 +20,9 @@ permissions:
   javaskript.admin:
     description: Allows access to all JavaSkript commands
     default: op
+  javaskript.team:
+    description: Allows using /team
+    default: true
 
 dependencies:
   server:

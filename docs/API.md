@@ -3147,6 +3147,8 @@ modules:
       player-format: "{prefix}{player}{suffix}" # also {tag} {team} {role}
 ```
 
+Everyone may use `/team`. To forbid it, take away the permission `javaskript.team`.
+
 ### Accessing Teams
 ```java
 // Option A: injected into any script field of this type
