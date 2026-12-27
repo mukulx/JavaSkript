@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.addon;
 
 import dev.mukulx.javaskript.api.JavaSkriptAPI;
+import java.util.List;
 
 /** Interface implemented by external plugins or addons extending JavaSkript. */
 public interface JavaSkriptAddon {
@@ -37,15 +38,33 @@ public interface JavaSkriptAddon {
     return "";
   }
 
+  /** Names of addons that must be enabled first. This addon waits until they are. */
+  default List<String> getDependencies() {
+    return List.of();
+  }
+
+  /** The oldest JavaSkript version this addon works with, e.g. {@code 2.3.0}. Empty means any. */
+  default String getMinimumVersion() {
+    return "";
+  }
+
   /**
-   * Called when the addon is registered with JavaSkript.
+   * Called when the addon is enabled. What it adds through the context is removed for it. By
+   * default this calls {@link #onEnable(JavaSkriptAPI)}.
+   */
+  default void onEnable(AddonContext context) {
+    onEnable(context.api());
+  }
+
+  /**
+   * Called when the addon is enabled, unless it has {@link #onEnable(AddonContext)}.
    *
    * @param api The JavaSkript public API instance
    */
   default void onEnable(JavaSkriptAPI api) {}
 
   /**
-   * Called when the addon is unregistered or JavaSkript is shutting down.
+   * Called when the addon is unregistered, its plugin is disabled or JavaSkript shuts down.
    *
    * @param api The JavaSkript public API instance
    */

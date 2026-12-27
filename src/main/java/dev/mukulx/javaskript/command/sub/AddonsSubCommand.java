@@ -17,6 +17,16 @@ public class AddonsSubCommand extends SubCommand {
     var addons = plugin.getAPI().getAddons();
     sender.sendMessage(
         Component.text("Registered Addons (" + addons.size() + ")").color(NamedTextColor.GOLD));
+    plugin
+        .getAPI()
+        .getAddonRegistry()
+        .getWaitingAddons()
+        .forEach(
+            (addon, missing) ->
+                sender.sendMessage(
+                    Component.text(
+                            "  * " + addon.getName() + " waits for " + String.join(", ", missing))
+                        .color(NamedTextColor.YELLOW)));
     if (addons.isEmpty()) {
       sender.sendMessage(
           Component.text("  No external addons registered.").color(NamedTextColor.GRAY));
