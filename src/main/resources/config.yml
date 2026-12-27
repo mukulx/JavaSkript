@@ -47,5 +47,7 @@ modules: # a disabled module loads nothing
     port: 8163 # HTTP port the packs are downloaded from; open it in your firewall
     bind-address: "" # empty = all interfaces
     public-address: "" # empty = the address players joined with; set it behind a proxy, e.g. "play.example.com" or "https://packs.example.com"
+    merge: true # one pack out of all; false = send each pack on its own, where the top one hides the files of others
+    conflicts: last # when packs of the same priority differ in a file: last (by name) | none (use no pack's file); decide with /js pack
     required: false # default for packs that do not say; players who decline are disconnected
     prompt: "<gray>This server uses a resource pack for its custom content.</gray>"

@@ -26,6 +26,9 @@ public class HelpSubCommand extends SubCommand {
         Component.text("  /js configreload - Reload the configuration file")
             .color(NamedTextColor.YELLOW));
     sender.sendMessage(
+        Component.text("  /js pack [list|conflicts|use|reset] - Resource packs and their conflicts")
+            .color(NamedTextColor.YELLOW));
+    sender.sendMessage(
         Component.text("  /js addons - List registered external addons")
             .color(NamedTextColor.YELLOW));
     sender.sendMessage(

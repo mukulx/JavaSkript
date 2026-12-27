@@ -158,6 +158,7 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       this.resourcePackManager =
           new dev.mukulx.javaskript.api.resourcepack.ResourcePackManager(this);
       getServer().getPluginManager().registerEvents(resourcePackManager, this);
+      getServer().getPluginManager().registerEvents(api.getAddonRegistry(), this);
       dev.mukulx.javaskript.api.resourcepack.ResourcePacks.setInstance(resourcePackManager);
 
       // Economy subsystem (Vault & Built-in SQLite)

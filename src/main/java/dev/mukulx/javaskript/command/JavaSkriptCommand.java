@@ -35,6 +35,7 @@ public class JavaSkriptCommand implements CommandExecutor, TabCompleter {
     subCommands.put("benchmark", new BenchmarkSubCommand(plugin));
     subCommands.put("timings", new TimingsSubCommand(plugin));
     subCommands.put("debug", new DebugSubCommand(plugin));
+    subCommands.put("pack", new PackSubCommand(plugin));
     subCommands.put("addons", new AddonsSubCommand(plugin));
   }
 

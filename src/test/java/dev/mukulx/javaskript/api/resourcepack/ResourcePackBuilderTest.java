@@ -109,6 +109,93 @@ class ResourcePackBuilderTest {
     assertThrows(IllegalStateException.class, () -> builder.namespace("other"));
   }
 
+  /** The start of a PNG, up to its size. */
+  private static byte[] png(int width, int height) {
+    return java.nio.ByteBuffer.allocate(24)
+        .put(PNG, 0, 8)
+        .putInt(13)
+        .putInt(0x49484452)
+        .putInt(width)
+        .putInt(height)
+        .array();
+  }
+
+  @Test
+  void glyphsGetAFontAndACharacter() throws IOException {
+    Map<String, byte[]> files =
+        unzip(manager.builder("ui", "main").glyph("coin", PNG, 16).buildZip());
+
+    JsonObject provider =
+        json(files.get("assets/ui/font/glyphs.json"))
+            .getAsJsonArray("providers")
+            .get(0)
+            .getAsJsonObject();
+    assertEquals("ui:font/coin.png", provider.get("file").getAsString());
+    assertEquals(11, provider.get("ascent").getAsInt());
+    assertEquals(
+        String.valueOf(PackText.glyphChar("ui", "coin")),
+        provider.getAsJsonArray("chars").get(0).getAsString());
+  }
+
+  @Test
+  void animatedTexturesNeedSquareFrames() throws IOException {
+    ResourcePackBuilder builder = manager.builder("fx", "main");
+    Map<String, byte[]> files = unzip(builder.animatedItemModel("fire", png(16, 64), 2).buildZip());
+
+    assertEquals(
+        2,
+        json(files.get("assets/fx/textures/item/fire.png.mcmeta"))
+            .getAsJsonObject("animation")
+            .get("frametime")
+            .getAsInt());
+    assertThrows(
+        IllegalArgumentException.class, () -> builder.animated("item/bad", png(16, 40), 2));
+  }
+
+  @Test
+  void aShaderForSomeVersionsGoesIntoAnOverlay() throws IOException {
+    ResourcePackBuilder builder = manager.builder("fx", "main");
+    Map<String, byte[]> files =
+        unzip(builder.shader("core/entity.fsh", "void main() {}", 97, 104).buildZip());
+
+    assertTrue(files.containsKey("shaders_97_104/assets/minecraft/shaders/core/entity.fsh"));
+    JsonObject meta = json(files.get("pack.mcmeta"));
+    assertEquals(104, meta.getAsJsonObject("pack").get("max_format").getAsInt());
+    assertEquals(
+        "shaders_97_104",
+        meta.getAsJsonObject("overlays")
+            .getAsJsonArray("entries")
+            .get(0)
+            .getAsJsonObject()
+            .get("directory")
+            .getAsString());
+    assertThrows(IllegalArgumentException.class, () -> builder.shader("core/entity.json", "{}"));
+  }
+
+  @Test
+  void mergeCombinesRegisteredPacksAndRemembersChoices() throws IOException {
+    try (var bukkit =
+        org.mockito.Mockito.mockStatic(
+            org.bukkit.Bukkit.class, org.mockito.Mockito.RETURNS_DEEP_STUBS)) {
+      bukkit.when(org.bukkit.Bukkit::getOnlinePlayers).thenReturn(java.util.List.of());
+      String file = "assets/minecraft/textures/item/diamond.png";
+      byte[] other = png(1, 1);
+      manager.builder("a", "main").replaceTexture("item/diamond", PNG).register();
+      manager.builder("b", "main").replaceTexture("item/diamond", other).register();
+      manager.builder("c", "main").separate().itemModel("ruby", PNG).register();
+
+      ResourcePackManager.Merged merged = manager.merge();
+      assertEquals(java.util.Set.of("a:main", "b:main"), merged.parts().keySet());
+      assertArrayEquals(other, unzip(merged.pack().data()).get(file));
+      assertEquals(merged.pack().getHash(), manager.merge().pack().getHash());
+
+      manager.choose(file, "a:main");
+      ResourcePackManager restarted = new ResourcePackManager(TestPlugin.create(temp.toFile()));
+      assertEquals(Map.of(file, "a:main"), restarted.getChoices());
+      assertArrayEquals(PNG, unzip(manager.merge().pack().data()).get(file));
+    }
+  }
+
   @Test
   void serverOnlyServesPublishedPacks() throws Exception {
     PackHttpServer server = PackHttpServer.start(new InetSocketAddress("127.0.0.1", 0));

@@ -2,10 +2,13 @@ package dev.mukulx.javaskript.api.resourcepack;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
@@ -31,6 +34,9 @@ public final class ResourcePack {
   private final @Nullable Boolean required;
   private final @Nullable Consumer<Player> onLoaded;
   private final @Nullable BiConsumer<Player, PlayerResourcePackStatusEvent.Status> onFailed;
+  private final boolean separate;
+  private final Set<String> glyphs;
+  private final List<TextEffect> effects;
 
   ResourcePack(
       String id,
@@ -41,7 +47,10 @@ public final class ResourcePack {
       int priority,
       @Nullable Boolean required,
       @Nullable Consumer<Player> onLoaded,
-      @Nullable BiConsumer<Player, PlayerResourcePackStatusEvent.Status> onFailed) {
+      @Nullable BiConsumer<Player, PlayerResourcePackStatusEvent.Status> onFailed,
+      boolean separate,
+      Set<String> glyphs,
+      List<TextEffect> effects) {
     this.id = id;
     this.namespace = namespace;
     this.uuid = uuidFor(id);
@@ -52,6 +61,9 @@ public final class ResourcePack {
     this.required = required;
     this.onLoaded = onLoaded;
     this.onFailed = onFailed;
+    this.separate = separate;
+    this.glyphs = Set.copyOf(glyphs);
+    this.effects = List.copyOf(effects);
   }
 
   /**
@@ -71,7 +83,10 @@ public final class ResourcePack {
     return namespace;
   }
 
-  /** The id sent to clients. Matches {@link PlayerResourcePackStatusEvent#getID()}. */
+  /**
+   * The id clients know the pack by when it is sent on its own. Packs are normally merged into one,
+   * which has its own id; use {@link ResourcePackHelper#isLoaded} to see whether a player has it.
+   */
   public UUID getUniqueId() {
     return uuid;
   }
@@ -132,6 +147,36 @@ public final class ResourcePack {
   /** Play one of this pack's sounds to a player at their location. */
   public void playSound(Player player, String sound, float volume, float pitch) {
     player.playSound(player, sound(sound).asString(), volume, pitch);
+  }
+
+  /** One of this pack's glyphs as text; in MiniMessage it is {@code <glyph:name>}. */
+  public Component glyph(String name) {
+    if (!glyphs.contains(name)) {
+      throw new IllegalArgumentException("Resource pack " + id + " has no glyph '" + name + "'");
+    }
+    return PackText.glyph(namespace, name);
+  }
+
+  /** Whether the pack is never merged with others. */
+  public boolean isSeparate() {
+    return separate;
+  }
+
+  Set<String> glyphs() {
+    return glyphs;
+  }
+
+  List<TextEffect> effects() {
+    return effects;
+  }
+
+  /** Whether players would notice a difference between the two. */
+  boolean looksLike(ResourcePack other) {
+    return hash.equals(other.hash)
+        && priority == other.priority
+        && separate == other.separate
+        && Objects.equals(required, other.required)
+        && effects.equals(other.effects);
   }
 
   byte @Nullable [] data() {

@@ -5,18 +5,23 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -41,6 +46,8 @@ import org.bukkit.event.player.PlayerResourcePackStatusEvent;
  *     .itemModel3d("hammer", Path.of("hammer.json"))      // Blockbench model
  *     .texture("item/hammer", Path.of("hammer.png"))      // texture the 3D model uses
  *     .sound("boom", Path.of("boom.ogg"))
+ *     .glyph("coin", Path.of("coin.png"), 8)              // <glyph:coin> in text
+ *     .textEffects()                                      // <fx:rainbow>text</fx>
  *     .register();
  *
  * ItemStack sword = pack.applyModel(new ItemStack(Material.DIAMOND_SWORD), "ruby_sword");
@@ -72,6 +79,10 @@ public final class ResourcePackBuilder {
   private int maxFormat = DEFAULT_PACK_FORMAT;
   private int priority;
   private Boolean required;
+  private final List<TextEffect> effects = new ArrayList<>();
+  private final Map<String, JsonObject> glyphs = new LinkedHashMap<>();
+  private final Map<String, JsonObject> overlays = new LinkedHashMap<>();
+  private boolean separate;
   private Consumer<Player> onLoaded;
   private BiConsumer<Player, PlayerResourcePackStatusEvent.Status> onFailed;
 
@@ -120,7 +131,10 @@ public final class ResourcePackBuilder {
     return this;
   }
 
-  /** Higher priority packs are applied on top and win when two packs change the same file. */
+  /**
+   * Higher priority packs win when two packs change the same file. Without a difference in priority
+   * the server owner is told about it and can pick one with {@code /js pack use}.
+   */
   public ResourcePackBuilder priority(int priority) {
     this.priority = priority;
     return this;
@@ -132,6 +146,15 @@ public final class ResourcePackBuilder {
    */
   public ResourcePackBuilder required(boolean required) {
     this.required = required;
+    return this;
+  }
+
+  /**
+   * Send this pack on its own instead of merging it with the others. Good for a big pack that
+   * rarely changes, because players then only download it again when it changes itself.
+   */
+  public ResourcePackBuilder separate() {
+    this.separate = true;
     return this;
   }
 
@@ -250,6 +273,179 @@ public final class ResourcePackBuilder {
     return file("assets/" + namespace + "/textures/" + checkResourcePath(path) + ".png", png);
   }
 
+  /** Replace one of the game's textures, e.g. {@code item/diamond} or {@code block/stone}. */
+  public ResourcePackBuilder replaceTexture(String path, Path png) {
+    return replaceTexture(path, read(png));
+  }
+
+  /** Replace one of the game's textures, e.g. {@code item/diamond} or {@code block/stone}. */
+  public ResourcePackBuilder replaceTexture(String path, byte[] png) {
+    checkSignature(png, PNG_SIGNATURE, "PNG", path);
+    return file("assets/minecraft/textures/" + checkResourcePath(path) + ".png", png);
+  }
+
+  /**
+   * Add an animated texture: a PNG with square frames below each other.
+   *
+   * @param frameTicks how long each frame is shown
+   */
+  public ResourcePackBuilder animated(String path, Path png, int frameTicks) {
+    return animated(path, read(png), frameTicks);
+  }
+
+  /** Add an animated texture: a PNG with square frames below each other. */
+  public ResourcePackBuilder animated(String path, byte[] png, int frameTicks) {
+    checkSignature(png, PNG_SIGNATURE, "PNG", path);
+    if (frameTicks < 1) {
+      throw new IllegalArgumentException("A frame must last at least 1 tick");
+    }
+    int width = pngSize(png, 16);
+    int height = pngSize(png, 20);
+    if (width < 1 || height <= width || height % width != 0) {
+      throw new IllegalArgumentException(
+          "Animated texture '"
+              + path
+              + "' must have square frames below each other, but is "
+              + width
+              + "x"
+              + height);
+    }
+    texture(path, png);
+    JsonObject animation = new JsonObject();
+    animation.addProperty("frametime", frameTicks);
+    JsonObject meta = new JsonObject();
+    meta.add("animation", animation);
+    return file("assets/" + namespace + "/textures/" + path + ".png.mcmeta", GSON.toJson(meta));
+  }
+
+  /** Add a flat item model with an animated texture; see {@link #animated}. */
+  public ResourcePackBuilder animatedItemModel(String name, Path png, int frameTicks) {
+    return animatedItemModel(name, read(png), frameTicks);
+  }
+
+  /** Add a flat item model with an animated texture; see {@link #animated}. */
+  public ResourcePackBuilder animatedItemModel(String name, byte[] png, int frameTicks) {
+    return animated("item/" + checkResourcePath(name), png, frameTicks).itemModel(name, png);
+  }
+
+  /**
+   * Add a picture for use in text, written {@code <glyph:name>}. It is centered on the line.
+   *
+   * @param height in text pixels; normal letters are about 8 high
+   */
+  public ResourcePackBuilder glyph(String name, Path png, int height) {
+    return glyph(name, read(png), height);
+  }
+
+  /** Add a picture for use in text, written {@code <glyph:name>}. It is centered on the line. */
+  public ResourcePackBuilder glyph(String name, byte[] png, int height) {
+    return glyph(name, png, height, Math.min(height, 7 + Math.floorDiv(height - 8, 2)));
+  }
+
+  /**
+   * Add a picture for use in text, written {@code <glyph:name>}.
+   *
+   * @param ascent how far the top is above the baseline of the text, at most {@code height}
+   */
+  public ResourcePackBuilder glyph(String name, byte[] png, int height, int ascent) {
+    checkSignature(png, PNG_SIGNATURE, "PNG", name);
+    if (name == null || !NAME.matcher(name).matches()) {
+      throw new IllegalArgumentException(
+          "Invalid glyph name '" + name + "': use lower-case letters, digits, '_', '-' or '.'");
+    }
+    if (height < 1 || ascent > height) {
+      throw new IllegalArgumentException(
+          "Glyph '" + name + "' needs a height above 0 and an ascent of at most the height");
+    }
+    if (pngSize(png, 16) > 256 || pngSize(png, 20) > 256) {
+      throw new IllegalArgumentException("Glyph '" + name + "' is larger than 256x256 pixels");
+    }
+    texture("font/" + name, png);
+    JsonArray chars = new JsonArray();
+    chars.add(String.valueOf(PackText.glyphChar(namespace, name)));
+    JsonObject provider = new JsonObject();
+    provider.addProperty("type", "bitmap");
+    provider.addProperty("file", namespace + ":font/" + name + ".png");
+    provider.addProperty("height", height);
+    provider.addProperty("ascent", ascent);
+    provider.add("chars", chars);
+    glyphs.put(name, provider);
+    return this;
+  }
+
+  /**
+   * Add the text effects {@code <fx:rainbow>}, {@code <fx:wave>}, {@code <fx:shake>}, {@code
+   * <fx:pulse>} and {@code <fx:shimmer>}.
+   */
+  public ResourcePackBuilder textEffects() {
+    TextEffect.BUILT_IN.forEach(this::textEffect);
+    return this;
+  }
+
+  /**
+   * Add a text effect that changes the color, used as {@code <fx:name>text</fx>}.
+   *
+   * @param color GLSL statements; see {@link TextEffect}
+   */
+  public ResourcePackBuilder textEffect(String name, String color) {
+    return textEffect(new TextEffect(name, color, ""));
+  }
+
+  /** Add a text effect that changes the color and moves the letters; see {@link TextEffect}. */
+  public ResourcePackBuilder textEffect(String name, String color, String motion) {
+    return textEffect(new TextEffect(name, color, motion));
+  }
+
+  /** Add a text effect, used as {@code <fx:name>text</fx>}. */
+  public ResourcePackBuilder textEffect(TextEffect effect) {
+    effects.removeIf(e -> e.name().equals(effect.name()));
+    effects.add(effect);
+    return this;
+  }
+
+  /**
+   * Replace one of the game's shaders in every version. Shaders often change between versions, and
+   * a wrong one makes players lose the whole pack, so prefer {@link #shader(String, String, int,
+   * int)}.
+   *
+   * @param path below {@code assets/minecraft/shaders}, e.g. {@code core/entity.fsh}
+   */
+  public ResourcePackBuilder shader(String path, String glsl) {
+    return file(shaderPath(path), glsl);
+  }
+
+  /** Replace one of the game's shaders in every version. */
+  public ResourcePackBuilder shader(String path, Path glsl) {
+    return file(shaderPath(path), read(glsl));
+  }
+
+  /**
+   * Replace one of the game's shaders only for clients with these pack formats, e.g. 75 for
+   * 1.21.11, 97 for 26.3 and 104 for 26.4.1.
+   *
+   * @param path below {@code assets/minecraft/shaders}, e.g. {@code core/entity.fsh}
+   */
+  public ResourcePackBuilder shader(String path, String glsl, int minFormat, int maxFormat) {
+    if (minFormat < DEFAULT_PACK_FORMAT || maxFormat < minFormat) {
+      throw new IllegalArgumentException(
+          "Invalid pack format range " + minFormat + ".." + maxFormat);
+    }
+    String directory = "shaders_" + minFormat + "_" + maxFormat;
+    file(directory + "/" + shaderPath(path), glsl);
+    JsonObject entry = new JsonObject();
+    entry.addProperty("directory", directory);
+    entry.addProperty("min_format", minFormat);
+    entry.addProperty("max_format", maxFormat);
+    overlays.put(directory, entry);
+    this.maxFormat = Math.max(this.maxFormat, maxFormat);
+    return this;
+  }
+
+  /** Replace one of the game's shaders only for clients with these pack formats. */
+  public ResourcePackBuilder shader(String path, Path glsl, int minFormat, int maxFormat) {
+    return shader(path, new String(read(glsl), StandardCharsets.UTF_8), minFormat, maxFormat);
+  }
+
   /**
    * Add a flat item model, like vanilla items, from a single PNG. Apply it with {@link
    * ResourcePack#applyModel(org.bukkit.inventory.ItemStack, String)}.
@@ -331,7 +527,18 @@ public final class ResourcePackBuilder {
     }
     ResourcePack pack =
         new ResourcePack(
-            id, namespace, sha1(zip), zip, null, priority, required, onLoaded, onFailed);
+            id,
+            namespace,
+            sha1(zip),
+            zip,
+            null,
+            priority,
+            required,
+            onLoaded,
+            onFailed,
+            separate,
+            glyphs.keySet(),
+            effects);
     manager.register(pack);
     return pack;
   }
@@ -361,14 +568,25 @@ public final class ResourcePackBuilder {
   byte[] buildZip() {
     Map<String, byte[]> content = new TreeMap<>(files);
     content.putIfAbsent("pack.mcmeta", packMeta());
+    if (!overlays.isEmpty()) {
+      content.put("pack.mcmeta", withOverlays(content.get("pack.mcmeta")));
+    }
+    if (!glyphs.isEmpty()) {
+      String font = "assets/" + namespace + "/font/glyphs.json";
+      content.put(font, withEntries(font, content.get(font), null, "providers", glyphs.values()));
+    }
     if (!sounds.isEmpty()) {
       content.put("assets/" + namespace + "/sounds.json", soundsJson(content));
     }
+    return zip(content, id);
+  }
+
+  static byte[] zip(Map<String, byte[]> sorted, String id) {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     // Sorted entries and a fixed timestamp keep the hash stable, so an unchanged pack is not
     // downloaded again after a reload
     try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-      for (Map.Entry<String, byte[]> file : content.entrySet()) {
+      for (Map.Entry<String, byte[]> file : sorted.entrySet()) {
         ZipEntry entry = new ZipEntry(file.getKey());
         entry.setLastModifiedTime(ZIP_TIME);
         zip.putNextEntry(entry);
@@ -379,6 +597,46 @@ public final class ResourcePackBuilder {
       throw new UncheckedIOException("Could not build resource pack " + id, e);
     }
     return bytes.toByteArray();
+  }
+
+  static Map<String, byte[]> unzip(byte[] data) {
+    Map<String, byte[]> files = new TreeMap<>();
+    try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(data))) {
+      ZipEntry entry;
+      while ((entry = in.getNextEntry()) != null) {
+        files.put(entry.getName(), in.readAllBytes());
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return files;
+  }
+
+  private byte[] withOverlays(byte[] meta) {
+    return withEntries("pack.mcmeta", meta, "overlays", "entries", overlays.values());
+  }
+
+  /** Append to a list in a JSON file, which may be in a section and need not exist yet. */
+  private byte[] withEntries(
+      String path, byte[] existing, String section, String list, Collection<JsonObject> added) {
+    try {
+      JsonObject root =
+          existing == null
+              ? new JsonObject()
+              : JsonParser.parseString(new String(existing, StandardCharsets.UTF_8))
+                  .getAsJsonObject();
+      JsonObject parent = root;
+      if (section != null) {
+        parent = root.has(section) ? root.getAsJsonObject(section) : new JsonObject();
+        root.add(section, parent);
+      }
+      JsonArray entries = parent.has(list) ? parent.getAsJsonArray(list) : new JsonArray();
+      added.forEach(entries::add);
+      parent.add(list, entries);
+      return GSON.toJson(root).getBytes(StandardCharsets.UTF_8);
+    } catch (JsonParseException | IllegalStateException | ClassCastException e) {
+      throw new IllegalArgumentException(path + " in pack " + id + " is not valid", e);
+    }
   }
 
   private byte[] packMeta() {
@@ -423,6 +681,20 @@ public final class ResourcePackBuilder {
     } catch (IOException e) {
       throw new UncheckedIOException("Could not read " + file, e);
     }
+  }
+
+  private static String shaderPath(String path) {
+    checkResourcePath(path);
+    if (!path.endsWith(".vsh") && !path.endsWith(".fsh") && !path.endsWith(".glsl")) {
+      throw new IllegalArgumentException(
+          "Shader '" + path + "' must end with .vsh, .fsh or .glsl, e.g. core/entity.fsh");
+    }
+    return "assets/minecraft/shaders/" + path;
+  }
+
+  /** The width (at 16) or height (at 20) in a PNG's header, or 0 if it has none. */
+  private static int pngSize(byte[] png, int offset) {
+    return png.length < offset + 4 ? 0 : ByteBuffer.wrap(png).getInt(offset);
   }
 
   /** Paths inside the zip; blocks absolute paths and {@code ..} so a pack cannot escape. */

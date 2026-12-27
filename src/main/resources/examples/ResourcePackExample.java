@@ -1,4 +1,5 @@
-// A resource pack with a custom item, built in code. Players get it when they join: /ruby
+// A resource pack with a custom item, a picture for text and text effects, built in code. Players
+// get it when they join. Packs of all scripts are merged into one. Commands: /ruby and /fx
 //
 // The texture is drawn here so the example needs no files. Real packs load files from
 // plugins/JavaSkript/resourcepacks/, e.g. .itemModel("ruby", Path.of("ruby.png")) or a whole
@@ -21,7 +22,11 @@ public class ResourcePackExample extends Script {
             .create("main")
             .description("Ruby example")
             .itemModel("ruby", rubyTexture())
-            .onLoaded(player -> send(player, "<green>Ruby pack loaded!"))
+            .glyph("ruby", rubyTexture(), 9) // <glyph:ruby> in any text
+            .textEffects() // <fx:rainbow>, <fx:wave>, <fx:shake>, <fx:pulse> and <fx:shimmer>
+            // An own effect, in GLSL: a color that moves through the text
+            .textEffect("fire", "color.rgb = vec3(1.0, 0.5 + 0.4 * sin(position.x - time * 8.0), 0.1);")
+            .onLoaded(player -> send(player, "<glyph:ruby> <fx:wave:green>Ruby pack loaded!</fx>"))
             .register();
 
     command(
@@ -29,6 +34,13 @@ public class ResourcePackExample extends Script {
         player ->
             Players.give(
                 player, pack.applyModel(item(Material.EMERALD, "<red>Ruby").build(), "ruby")));
+    command(
+        "fx",
+        player -> {
+          for (String effect : List.of("rainbow", "wave:aqua", "shake:red", "pulse", "shimmer:gold", "fire")) {
+            send(player, "<glyph:ruby> <fx:" + effect + ">This text is " + effect + "</fx>");
+          }
+        });
   }
 
   /** A 16x16 red gem. */
