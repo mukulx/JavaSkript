@@ -3,6 +3,7 @@ package dev.mukulx.javaskript.api.event;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.profiler.ScriptProfiler;
 import dev.mukulx.javaskript.util.ServerUtil;
+import java.lang.reflect.Method;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -38,6 +39,29 @@ import org.bukkit.plugin.EventExecutor;
  * </ul>
  */
 public class EventHelper {
+
+  // Kept with the event class itself, so an event of a script can still be unloaded
+  private static final ClassValue<HandlerList> LISTS =
+      new ClassValue<>() {
+        @Override
+        protected HandlerList computeValue(Class<?> type) {
+          // The class that Bukkit uses as well: the first one that declares the method
+          for (Class<?> each = type;
+              each != null && Event.class.isAssignableFrom(each);
+              each = each.getSuperclass()) {
+            try {
+              Method method = each.getDeclaredMethod("getHandlerList");
+              method.setAccessible(true);
+              return (HandlerList) method.invoke(null);
+            } catch (NoSuchMethodException ignored) {
+              // Declared by a parent class
+            } catch (ReflectiveOperationException | RuntimeException e) {
+              return null;
+            }
+          }
+          return null;
+        }
+      };
 
   private final JavaSkriptPlugin plugin;
   private final String scriptName;
@@ -379,7 +403,12 @@ public class EventHelper {
       if (!subscribed.compareAndSet(true, false)) {
         return false;
       }
-      HandlerList.unregisterAll(this);
+      HandlerList list = LISTS.get(eventClass);
+      if (list != null) {
+        list.unregister(this);
+      } else {
+        HandlerList.unregisterAll(this); // looks through the listeners of every event
+      }
       subscriptions.remove(this);
       cancelScheduledTask();
       return true;
