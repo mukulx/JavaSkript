@@ -1,4 +1,3 @@
-
 // What the examples do not use, for MoreCheck: /more <step>. Every step answers "done <step>",
 // and "BAD ..." for each thing that went wrong.
 

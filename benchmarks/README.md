@@ -14,6 +14,7 @@ Compare two versions one after the other on the same machine, and more than once
 
 - `bot/BeforeJoinCheck.java`: every dialog before joining. Needs `bot/scripts/JoinTestScript.java` and `JoinTestSecond.java` on the server
 - `bot/ExamplesCheck.java`: all bundled examples, with `modules.economy` enabled in the mode `builtin`. Start with a new server, because it checks what happens on the first join
+- `bot/LeakCheck.java`: scripts with unused dialog buttons leave memory when they unload, and their old buttons do nothing. Needs `bot/scripts/LeakTestScript.java`
 - `bot/MoreCheck.java`: the helpers no example uses. Needs `bot/scripts/MoreTestScript.java`
 
 Only use a **private test server** with `online-mode=false`, as bots have no account. The checks send commands to its console through a pipe:
