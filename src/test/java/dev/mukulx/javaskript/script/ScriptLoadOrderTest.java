@@ -40,6 +40,16 @@ class ScriptLoadOrderTest {
   }
 
   @Test
+  void ignoresMarkersInBlockCommentsAndTextBlocks() {
+    assertTrue(
+        ScriptLoadOrder.parseLoadAfter("/*\n@LoadAfter(\"Bank\")\n*/\nclass A {}").isEmpty());
+    assertTrue(
+        ScriptLoadOrder.parseLoadAfter(
+                "class A { String text = \"\"\"\n@LoadAfter(\"Bank\")\n\"\"\"; }")
+            .isEmpty());
+  }
+
+  @Test
   void keepsFileOrderWhenNothingIsDeclared() {
     List<File> sorted =
         ScriptLoadOrder.sort(List.of(entry("C.java"), entry("A.java"), entry("B.java")), w -> {});
@@ -65,6 +75,19 @@ class ScriptLoadOrderTest {
         ScriptLoadOrder.sort(
             List.of(entry("a/Shop.java", "BANK"), entry("eco/Bank.java")), w -> {});
     assertEquals(List.of("eco/Bank.java", "a/Shop.java"), keys(byName));
+  }
+
+  @Test
+  void waitsForEveryMatchingNameAndIgnoresDuplicateConstraints() {
+    List<File> sorted =
+        ScriptLoadOrder.sort(
+            List.of(
+                entry("Shop.java", "bank", "a/Bank.java"),
+                entry("a/Bank.java"),
+                entry("Other.java"),
+                entry("b/Bank.java")),
+            w -> {});
+    assertEquals(List.of("a/Bank.java", "Other.java", "b/Bank.java", "Shop.java"), keys(sorted));
   }
 
   @Test
