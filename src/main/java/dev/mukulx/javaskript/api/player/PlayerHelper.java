@@ -15,8 +15,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -41,10 +39,6 @@ import org.bukkit.potion.PotionEffectType;
  * Players#msg(Player, String)}).
  */
 public class PlayerHelper {
-
-  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
-  private static final LegacyComponentSerializer LEGACY_AMPERSAND =
-      LegacyComponentSerializer.builder().character('&').hexColors().build();
 
   private static final Map<String, PotionEffectType> EFFECT_CACHE = new ConcurrentHashMap<>();
 
@@ -90,7 +84,7 @@ public class PlayerHelper {
    * italics are disabled.
    */
   public Component parse(String input) {
-    return dev.mukulx.javaskript.util.TextUtil.parse(input);
+    return TextUtil.parse(input);
   }
 
   /** Send formatted message to a player or command sender. */

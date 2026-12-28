@@ -1,6 +1,5 @@
 package dev.mukulx.javaskript.api.http;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
@@ -21,8 +20,6 @@ import java.util.function.Consumer;
  * external dependencies or boilerplate.
  */
 public class HttpHelper {
-
-  private static final Gson GSON = new Gson();
 
   private final JavaSkriptPlugin plugin;
   private final HttpClient httpClient;

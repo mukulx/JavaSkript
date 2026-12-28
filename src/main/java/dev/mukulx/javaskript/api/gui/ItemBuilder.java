@@ -4,8 +4,6 @@ import dev.mukulx.javaskript.util.TextUtil;
 import java.util.*;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.*;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
@@ -25,10 +23,6 @@ import org.bukkit.potion.PotionType;
  * modifications
  */
 public class ItemBuilder implements Cloneable {
-
-  private static final MiniMessage MINI_MESSAGE = TextUtil.miniMessage();
-  private static final LegacyComponentSerializer LEGACY_AMPERSAND =
-      LegacyComponentSerializer.legacyAmpersand();
 
   private final ItemStack item;
   private ItemMeta meta;
@@ -519,22 +513,6 @@ public class ItemBuilder implements Cloneable {
   // ==========================================
 
   private static Component parseComponent(String input) {
-    return dev.mukulx.javaskript.util.TextUtil.parse(input);
-  }
-
-  private static String extractUrlFromBase64(String base64) {
-    try {
-      String decoded = new String(Base64.getDecoder().decode(base64));
-      int urlIndex = decoded.indexOf("\"url\":\"");
-      if (urlIndex != -1) {
-        int start = urlIndex + 7;
-        int end = decoded.indexOf("\"", start);
-        if (end != -1) {
-          return decoded.substring(start, end);
-        }
-      }
-    } catch (Exception ignored) {
-    }
-    return null;
+    return TextUtil.parse(input);
   }
 }
