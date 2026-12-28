@@ -2,7 +2,6 @@ package dev.mukulx.javaskript.util;
 
 import dev.mukulx.javaskript.api.Icon;
 import dev.mukulx.javaskript.api.resourcepack.PackText;
-import java.util.Arrays;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -31,13 +30,13 @@ public final class TextUtil {
    * Recently parsed texts. Each text has two possible places, and a new one pushes the older one
    * out. Threads may overwrite each other, which only means that a text is parsed again.
    */
-  private static final class Remembered {
+  static final class Remembered {
     private static final int PLACES = 2048; // a power of two
     private static final int LONGEST = 1000;
 
     private record Entry(String text, Component parsed) {}
 
-    private final Entry[] entries = new Entry[PLACES];
+    private volatile Entry[] entries = new Entry[PLACES];
     private final Function<String, Component> parser;
 
     Remembered(Function<String, Component> parser) {
@@ -48,6 +47,8 @@ public final class TextUtil {
       if (text.length() > LONGEST) {
         return parser.apply(text);
       }
+      // An in-flight parse can only write to the generation it started with.
+      Entry[] entries = this.entries;
       int hash = text.hashCode();
       int place = (hash ^ hash >>> 16) & PLACES - 1;
       Entry entry = entries[place];
@@ -67,7 +68,7 @@ public final class TextUtil {
     }
 
     void clear() {
-      Arrays.fill(entries, null);
+      entries = new Entry[PLACES];
     }
   }
 
