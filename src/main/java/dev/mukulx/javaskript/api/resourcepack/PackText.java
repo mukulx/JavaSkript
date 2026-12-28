@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.resourcepack;
 
 import dev.mukulx.javaskript.util.TextUtil;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -46,8 +47,8 @@ public final class PackText {
   private static final int GLYPHS = 0xF8FF - FIRST_GLYPH + 1;
 
   // Never given back, so text that is already shown keeps its meaning
-  private static final Map<String, Integer> effectIds = new HashMap<>();
-  private static final Map<String, Integer> glyphIds = new HashMap<>();
+  private static final IdPool effectIds = new IdPool(EFFECT_IDS.length, "text effects");
+  private static final IdPool glyphIds = new IdPool(GLYPHS, "glyphs");
 
   private static volatile Map<String, Component> glyphs = Map.of();
   private static volatile Set<String> effects = Set.of();
@@ -91,15 +92,26 @@ public final class PackText {
 
   /** The character of a glyph; the same after a restart unless two names clash. */
   static char glyphChar(String namespace, String name) {
-    return (char) (FIRST_GLYPH + allocate(glyphIds, namespace + ":" + name, GLYPHS, "glyphs"));
+    return (char) (FIRST_GLYPH + glyphIds.allocate(namespace + ":" + name));
   }
 
   static int effectId(String name) {
-    return EFFECT_IDS[allocate(effectIds, name, EFFECT_IDS.length, "text effects")];
+    return EFFECT_IDS[effectIds.allocate(name)];
   }
 
-  private static int allocate(Map<String, Integer> ids, String name, int size, String what) {
-    synchronized (ids) {
+  private static final class IdPool {
+    private final Map<String, Integer> ids = new HashMap<>();
+    private final BitSet used;
+    private final int size;
+    private final String what;
+
+    private IdPool(int size, String what) {
+      this.size = size;
+      this.what = what;
+      this.used = new BitSet(size);
+    }
+
+    private synchronized int allocate(String name) {
       Integer known = ids.get(name);
       if (known != null) {
         return known;
@@ -107,11 +119,12 @@ public final class PackText {
       if (ids.size() >= size) {
         throw new IllegalStateException("There can be at most " + size + " " + what);
       }
-      int id = Math.floorMod(name.hashCode(), size);
-      while (ids.containsValue(id)) {
-        id = (id + 1) % size;
+      int id = used.nextClearBit(Math.floorMod(name.hashCode(), size));
+      if (id >= size) {
+        id = used.nextClearBit(0);
       }
       ids.put(name, id);
+      used.set(id);
       return id;
     }
   }
