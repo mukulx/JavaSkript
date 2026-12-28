@@ -97,6 +97,29 @@ class PackMergerTest {
   }
 
   @Test
+  void differentLanguageKeysResolveTheirOwnConflicts() {
+    String lang = "assets/minecraft/lang/en_us.json";
+    List<Part> packs =
+        List.of(
+            part("a", 0, lang, "{\"x\":\"A\",\"y\":\"A\"}"),
+            part("b", 0, lang, "{\"x\":\"B\"}"),
+            part("c", 9, lang, "{\"y\":\"C\"}"));
+    Result result = PackMerger.merge(packs, Map.of(), true);
+    assertFalse(json(result, lang).has("x"));
+    assertEquals("C", json(result, lang).get("y").getAsString());
+    assertEquals(2, result.conflicts().size());
+    assertEquals(Reason.LEFT_OUT, result.conflicts().getFirst().reason());
+    assertEquals(Reason.PRIORITY, result.conflicts().getLast().reason());
+
+    Result picked = PackMerger.merge(packs, Map.of(lang + "#x", "a"), true);
+    assertEquals("A", json(picked, lang).get("x").getAsString());
+    assertEquals("C", json(picked, lang).get("y").getAsString());
+    Result oldChoice = PackMerger.merge(packs, Map.of(lang, "b"), true);
+    assertEquals("B", json(oldChoice, lang).get("x").getAsString());
+    assertEquals("C", json(oldChoice, lang).get("y").getAsString());
+  }
+
+  @Test
   void fontProvidersOfTheHigherPackComeFirst() {
     String font = "assets/minecraft/font/default.json";
     Result result =
@@ -124,6 +147,134 @@ class PackMergerTest {
     JsonObject merged = json(result, "pack.mcmeta");
     assertEquals(100, merged.getAsJsonObject("pack").get("max_format").getAsInt());
     assertEquals(2, merged.getAsJsonObject("overlays").getAsJsonArray("entries").size());
+  }
+
+  private static String overlayMeta(String... directories) {
+    var entries = new com.google.gson.JsonArray();
+    for (int i = 0; i < directories.length; i += 3) {
+      JsonObject entry = new JsonObject();
+      entry.addProperty("directory", directories[i]);
+      entry.addProperty("min_format", Integer.parseInt(directories[i + 1]));
+      entry.addProperty("max_format", Integer.parseInt(directories[i + 2]));
+      entries.add(entry);
+    }
+    JsonObject section = new JsonObject();
+    section.add("entries", entries);
+    JsonObject meta = new JsonObject();
+    meta.add("overlays", section);
+    return meta.toString();
+  }
+
+  @Test
+  void renamingAnOverlayDoesNotOverwriteAnotherFolderInTheSamePack() {
+    Part a = part("a", 0, "pack.mcmeta", overlayMeta("o", "75", "79"), "o/" + STONE, "A");
+    Part b =
+        part(
+            "b",
+            1,
+            "pack.mcmeta",
+            overlayMeta("o", "80", "89", "o_2", "90", "100"),
+            "o/" + STONE,
+            "B",
+            "o_2/" + STONE,
+            "C");
+    Result result = merge(a, b);
+    assertEquals("A", text(result, "o/" + STONE));
+    assertEquals("C", text(result, "o_2/" + STONE));
+    assertEquals("B", text(result, "o_3/" + STONE));
+    assertEquals(
+        3,
+        json(result, "pack.mcmeta").getAsJsonObject("overlays").getAsJsonArray("entries").size());
+  }
+
+  @Test
+  void overlappingOverlayTiesAreReportedAndOnlyTheOverlapIsLeftOut() {
+    Part a = part("a", 0, "pack.mcmeta", overlayMeta("a", "75", "85"), "a/" + STONE, "A");
+    Part b = part("b", 0, "pack.mcmeta", overlayMeta("b", "80", "90"), "b/" + STONE, "B");
+    Result result = PackMerger.merge(List.of(a, b), Map.of(), true);
+    assertEquals(1, result.conflicts().size());
+    assertEquals(Reason.LEFT_OUT, result.conflicts().getFirst().reason());
+    assertEquals("A", activeAsset(result, 76));
+    assertEquals(null, activeAsset(result, 82));
+    assertEquals("B", activeAsset(result, 89));
+
+    Result priority =
+        merge(a, part("b", 1, "pack.mcmeta", overlayMeta("b", "80", "90"), "b/" + STONE, "B"));
+    assertEquals(Reason.PRIORITY, priority.conflicts().getFirst().reason());
+    assertEquals("B", activeAsset(priority, 82));
+
+    String conflict = priority.conflicts().getFirst().file();
+    Result picked = PackMerger.merge(List.of(a, b), Map.of(conflict, "a"), true);
+    assertEquals("A", activeAsset(picked, 82));
+    assertEquals("B", activeAsset(picked, 89));
+  }
+
+  /** Read the final texture at a major format, in client overlay order. */
+  private static String activeAsset(Result result, int format) {
+    return activeAsset(result, format, 0);
+  }
+
+  private static String activeAsset(Result result, int major, int minor) {
+    long format = ((long) major << 31) + minor;
+    String found = text(result, STONE);
+    for (var entry :
+        json(result, "pack.mcmeta").getAsJsonObject("overlays").getAsJsonArray("entries")) {
+      JsonObject overlay = entry.getAsJsonObject();
+      long lo = formatBound(overlay.get("min_format"), false);
+      long hi = formatBound(overlay.get("max_format"), true);
+      if (lo <= format && format <= hi) {
+        String asset = text(result, overlay.get("directory").getAsString() + "/" + STONE);
+        if (asset != null) {
+          found = asset;
+        }
+      }
+    }
+    return found;
+  }
+
+  private static long formatBound(com.google.gson.JsonElement value, boolean upper) {
+    int major = value.isJsonArray() ? value.getAsJsonArray().get(0).getAsInt() : value.getAsInt();
+    int minor =
+        value.isJsonArray()
+            ? value.getAsJsonArray().get(1).getAsInt()
+            : (upper ? Integer.MAX_VALUE : 0);
+    return ((long) major << 31) + minor;
+  }
+
+  @Test
+  void overlayRangesWithMinorVersionsRetainNonOverlappingAssets() {
+    String aMeta =
+        "{\"overlays\":{\"entries\":[{\"directory\":\"a\",\"min_format\":[75,1],\"max_format\":[75,3]}]}}";
+    String bMeta =
+        "{\"overlays\":{\"entries\":[{\"directory\":\"b\",\"min_format\":[75,3],\"max_format\":[75,5]}]}}";
+    Part a = part("a", 0, "pack.mcmeta", aMeta, "a/" + STONE, "A");
+    Part b = part("b", 0, "pack.mcmeta", bMeta, "b/" + STONE, "B");
+    Result result = PackMerger.merge(List.of(a, b), Map.of(), true);
+    assertEquals(1, result.conflicts().size());
+    assertEquals("A", activeAsset(result, 75, 2));
+    assertEquals(null, activeAsset(result, 75, 3));
+    assertEquals("B", activeAsset(result, 75, 4));
+  }
+
+  @Test
+  void repeatedOverlayFolderDoesNotChangeDeclarationOrder() {
+    String meta = overlayMeta("one", "75", "80", "two", "75", "85", "one", "80", "85");
+    Result result =
+        merge(part("a", 0, "pack.mcmeta", meta, "one/" + STONE, "one", "two/" + STONE, "two"));
+    assertEquals("two", activeAsset(result, 76));
+    assertEquals("one", activeAsset(result, 83));
+  }
+
+  @Test
+  void identicalOverlayDeclarationsStillCombineLanguageFiles() {
+    String lang = "overlay/assets/minecraft/lang/en_us.json";
+    String meta = overlayMeta("overlay", "75", "85");
+    Result result =
+        merge(
+            part("a", 0, "pack.mcmeta", meta, lang, "{\"a\":\"1\"}"),
+            part("b", 0, "pack.mcmeta", meta, lang, "{\"b\":\"2\"}"));
+    assertEquals(2, json(result, lang).size());
+    assertTrue(result.conflicts().isEmpty());
   }
 
   @Test

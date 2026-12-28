@@ -110,14 +110,22 @@ public class PackSubCommand extends SubCommand {
     }
     String file = args[2];
     String pack = joinArgs(args, 3); // script names may have spaces
-    PackConflict conflict =
-        packs.getConflicts().stream().filter(c -> c.file().equals(file)).findFirst().orElse(null);
-    if (conflict == null) {
+    List<PackConflict> conflicts =
+        packs.getConflicts().stream()
+            .filter(
+                c ->
+                    c.file().equals(file)
+                        || c.file().startsWith(file + "#")
+                        || c.file().startsWith(file + "@"))
+            .toList();
+    List<String> contenders =
+        conflicts.stream().flatMap(c -> c.packs().stream()).distinct().toList();
+    if (conflicts.isEmpty()) {
       say(sender, "No packs are in conflict over " + file, NamedTextColor.RED);
-    } else if (!conflict.packs().contains(pack)) {
+    } else if (!contenders.contains(pack)) {
       say(
           sender,
-          pack + " does not have this file. Choose from: " + String.join(", ", conflict.packs()),
+          pack + " does not have this file. Choose from: " + String.join(", ", contenders),
           NamedTextColor.RED);
     } else {
       choose(sender, packs, file, pack, "Now using " + file + " of " + pack);

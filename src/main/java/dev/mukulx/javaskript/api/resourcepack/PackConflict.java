@@ -6,7 +6,8 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Something several packs define differently, and who won.
  *
- * @param file the path inside the pack, {@code text-effect/<name>}, or {@code text-shaders}
+ * @param file the path inside the pack (optionally qualified by a JSON key or format range), {@code
+ *     text-effect/<name>}, or {@code text-shaders}
  * @param packs ids of the packs, lowest priority first
  * @param winner the id of the pack that is used, or null if it was left out
  */
