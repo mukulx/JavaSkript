@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
@@ -123,31 +124,53 @@ public class ChatHelper implements Listener {
       BiConsumer<Player, String> onInput,
       Consumer<Player> onCancel) {
 
+    beginPrompt(
+        player,
+        new PromptContext(
+            message,
+            timeout,
+            (p, text) -> new PromptAnswer(() -> onInput.accept(p, text), null),
+            onCancel));
+  }
+
+  private void beginPrompt(Player player, PromptContext ctx) {
     if (player == null || !player.isOnline()) return;
 
-    ensureListenerRegistered();
-    send(player, message);
+    UUID uuid = player.getUniqueId();
+    synchronized (this) {
+      if (closed) return;
+      ensureListenerRegistered();
+      activePrompts.put(uuid, ctx);
+    }
+    send(player, ctx.message);
+    scheduleTimeout(player, ctx);
+  }
+
+  private void scheduleTimeout(Player player, PromptContext ctx) {
+    Duration timeout = ctx.timeout;
+    if (timeout == null || timeout.isZero() || timeout.isNegative()) return;
 
     UUID uuid = player.getUniqueId();
-    PromptContext ctx = new PromptContext(onInput, onCancel);
-    activePrompts.put(uuid, ctx);
-
-    // Schedule timeout
-    if (timeout != null && !timeout.isZero() && !timeout.isNegative()) {
-      long delayTicks = Math.max(1L, timeout.toMillis() / 50L);
-      Runnable timeoutTask =
-          () -> {
-            // Only this prompt: the player may be answering a newer one by now
-            if (activePrompts.remove(uuid, ctx) && player.isOnline()) {
-              send(player, "<gray>[Prompt expired due to inactivity.]</gray>");
-              if (ctx.onCancel != null) {
-                ctx.onCancel.accept(player);
-              }
-            }
-          };
-
-      ServerUtil.runLaterSync(plugin, timeoutTask, delayTicks);
-    }
+    long delayTicks = Math.max(1L, timeout.toMillis() / 50L);
+    ServerUtil.runLaterSync(
+        plugin,
+        () -> {
+          // Only this prompt: the player may be answering a newer one by now
+          if (activePrompts.remove(uuid, ctx) && player.isOnline() && !closed) {
+            ServerUtil.runNowForPlayer(
+                plugin,
+                player,
+                () ->
+                    runPromptAction(
+                        () -> {
+                          send(player, "<gray>[Prompt expired due to inactivity.]</gray>");
+                          if (ctx.onCancel != null) {
+                            ctx.onCancel.accept(player);
+                          }
+                        }));
+          }
+        },
+        delayTicks);
   }
 
   /**
@@ -155,57 +178,53 @@ public class ChatHelper implements Listener {
    */
   public void promptInteger(
       Player player, String message, int min, int max, BiConsumer<Player, Integer> onInput) {
-    prompt(
+    beginPrompt(
         player,
-        message,
-        (p, text) -> {
-          try {
-            int val = Integer.parseInt(text.trim());
-            if (val < min || val > max) {
-              send(
-                  p,
-                  "<red>Value must be between "
-                      + min
-                      + " and "
-                      + max
-                      + ". Try again (or 'cancel'):</red>");
-              promptInteger(p, message, min, max, onInput);
-              return;
-            }
-            onInput.accept(p, val);
-          } catch (NumberFormatException e) {
-            send(p, "<red>Invalid number. Try again (or 'cancel'):</red>");
-            promptInteger(p, message, min, max, onInput);
-          }
-        });
+        new PromptContext(
+            message,
+            Duration.ofSeconds(60),
+            (p, text) -> {
+              int value;
+              try {
+                value = Integer.parseInt(text.trim());
+              } catch (NumberFormatException e) {
+                return new PromptAnswer(
+                    null, "<red>Invalid number. Try again (or 'cancel'):</red>");
+              }
+              if (value < min || value > max) {
+                return new PromptAnswer(null, boundsError(min, max));
+              }
+              return new PromptAnswer(() -> onInput.accept(p, value), null);
+            },
+            null));
   }
 
   /** Prompt a player for a double with automatic bounds validation. Re-prompts on invalid input. */
   public void promptDouble(
       Player player, String message, double min, double max, BiConsumer<Player, Double> onInput) {
-    prompt(
+    beginPrompt(
         player,
-        message,
-        (p, text) -> {
-          try {
-            double val = Double.parseDouble(text.trim());
-            if (!Double.isFinite(val) || val < min || val > max) {
-              send(
-                  p,
-                  "<red>Value must be between "
-                      + min
-                      + " and "
-                      + max
-                      + ". Try again (or 'cancel'):</red>");
-              promptDouble(p, message, min, max, onInput);
-              return;
-            }
-            onInput.accept(p, val);
-          } catch (NumberFormatException e) {
-            send(p, "<red>Invalid decimal number. Try again (or 'cancel'):</red>");
-            promptDouble(p, message, min, max, onInput);
-          }
-        });
+        new PromptContext(
+            message,
+            Duration.ofSeconds(60),
+            (p, text) -> {
+              double value;
+              try {
+                value = Double.parseDouble(text.trim());
+              } catch (NumberFormatException e) {
+                return new PromptAnswer(
+                    null, "<red>Invalid decimal number. Try again (or 'cancel'):</red>");
+              }
+              if (!Double.isFinite(value) || value < min || value > max) {
+                return new PromptAnswer(null, boundsError(min, max));
+              }
+              return new PromptAnswer(() -> onInput.accept(p, value), null);
+            },
+            null));
+  }
+
+  private static String boundsError(Number min, Number max) {
+    return "<red>Value must be between " + min + " and " + max + ". Try again (or 'cancel'):</red>";
   }
 
   // ==========================================
@@ -294,7 +313,8 @@ public class ChatHelper implements Listener {
   // Action Token Management
   // ==========================================
 
-  public String registerAction(Consumer<Player> action, boolean singleUse) {
+  public synchronized String registerAction(Consumer<Player> action, boolean singleUse) {
+    if (closed) return "";
     String token = UUID.randomUUID().toString().substring(0, 8);
     GLOBAL_ACTIONS.put(token, new ActionEntry(action, singleUse, scriptKey));
     return token;
@@ -310,8 +330,8 @@ public class ChatHelper implements Listener {
     if (token == null || player == null) return false;
     ActionEntry entry = GLOBAL_ACTIONS.get(token);
     if (entry != null) {
-      if (entry.singleUse) {
-        GLOBAL_ACTIONS.remove(token);
+      if (entry.singleUse && !GLOBAL_ACTIONS.remove(token, entry)) {
+        return false;
       }
       try {
         entry.action.accept(player);
@@ -337,45 +357,74 @@ public class ChatHelper implements Listener {
   @EventHandler(priority = EventPriority.LOWEST)
   public void onAsyncChat(AsyncChatEvent event) {
     Player player = event.getPlayer();
-    PromptContext ctx = activePrompts.remove(player.getUniqueId());
-    if (ctx != null) {
-      event.setCancelled(true);
-      String text = PLAIN_SERIALIZER.serialize(event.message());
-      dispatchPromptResult(player, text, ctx);
+    UUID uuid = player.getUniqueId();
+    if (!activePrompts.containsKey(uuid)) return;
+
+    AtomicReference<PromptReply> reply = new AtomicReference<>();
+    // Validate and replace/remove together. Until valid input or cancellation, every reply is
+    // private.
+    // Parsing here is pure; neither messages nor script callbacks run on the chat thread.
+    activePrompts.computeIfPresent(
+        uuid,
+        (id, ctx) -> {
+          event.setCancelled(true);
+          String text = PLAIN_SERIALIZER.serialize(event.message());
+          if (text.equalsIgnoreCase("cancel")) {
+            reply.set(
+                new PromptReply(
+                    null,
+                    () -> {
+                      send(player, "<gray>[Action canceled.]</gray>");
+                      if (ctx.onCancel != null) {
+                        ctx.onCancel.accept(player);
+                      }
+                    }));
+            return null;
+          }
+
+          PromptAnswer answer = ctx.parser.parse(player, text);
+          if (answer.error == null) {
+            reply.set(new PromptReply(null, answer.callback));
+            return null;
+          }
+
+          PromptContext retry =
+              new PromptContext(ctx.message, ctx.timeout, ctx.parser, ctx.onCancel);
+          reply.set(
+              new PromptReply(
+                  retry,
+                  () -> {
+                    if (activePrompts.get(uuid) == retry) {
+                      send(player, answer.error);
+                      send(player, retry.message);
+                    }
+                  }));
+          return retry;
+        });
+
+    PromptReply pending = reply.get();
+    if (pending != null) {
+      if (pending.retry != null) {
+        scheduleTimeout(player, pending.retry);
+      }
+      ServerUtil.runForPlayer(plugin, player, () -> runPromptAction(pending.action));
     }
   }
 
-  private void dispatchPromptResult(Player player, String text, PromptContext ctx) {
-    if (player == null || ctx == null) return;
-    final String finalText = (text == null) ? "" : text;
-
-    if (finalText.equalsIgnoreCase("cancel")) {
-      send(player, "<gray>[Action canceled.]</gray>");
-      if (ctx.onCancel != null) {
-        // Chat arrives on its own thread; callbacks belong on the player's thread
-        ServerUtil.runForPlayer(plugin, player, () -> ctx.onCancel.accept(player));
-      }
-      return;
+  private void runPromptAction(Runnable action) {
+    if (closed) return;
+    try {
+      action.run();
+    } catch (Throwable t) {
+      plugin.getLogger().severe("Error in chat prompt callback: " + t.getMessage());
     }
-
-    // Run callback on server/regional scheduler thread safely
-    Runnable action =
-        () -> {
-          try {
-            ctx.onInput.accept(player, finalText);
-          } catch (Throwable t) {
-            plugin.getLogger().severe("Error in chat prompt callback: " + t.getMessage());
-          }
-        };
-
-    ServerUtil.runForPlayer(plugin, player, action);
   }
 
   // ==========================================
   // Lifecycle & Cleanup
   // ==========================================
 
-  public void cleanup() {
+  public synchronized void cleanup() {
     closed = true;
     activePrompts.clear();
     // Remove actions registered by this script
@@ -398,12 +447,26 @@ public class ChatHelper implements Listener {
     }
   }
 
-  private static class PromptContext {
-    final BiConsumer<Player, String> onInput;
+  @FunctionalInterface
+  private interface PromptParser {
+    PromptAnswer parse(Player player, String text);
+  }
+
+  private record PromptAnswer(Runnable callback, String error) {}
+
+  private record PromptReply(PromptContext retry, Runnable action) {}
+
+  private static final class PromptContext {
+    final String message;
+    final Duration timeout;
+    final PromptParser parser;
     final Consumer<Player> onCancel;
 
-    PromptContext(BiConsumer<Player, String> onInput, Consumer<Player> onCancel) {
-      this.onInput = onInput;
+    PromptContext(
+        String message, Duration timeout, PromptParser parser, Consumer<Player> onCancel) {
+      this.message = message;
+      this.timeout = timeout;
+      this.parser = parser;
       this.onCancel = onCancel;
     }
   }
