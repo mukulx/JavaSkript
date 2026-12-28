@@ -124,6 +124,22 @@ class ScriptLoadingTest {
   }
 
   @Test
+  void changedContentWithPreservedTimeIsReloaded() throws Exception {
+    File script = write("Hello.java", "public class Hello { public int value() { return 1; } }");
+    assertTrue(manager.loadScript(script));
+    assertTrue(manager.isLoadedAndUnchanged(script));
+    var time = Files.getLastModifiedTime(script.toPath());
+    Files.writeString(script.toPath(), "public class Hello { public int value() { return 2; } }");
+    Files.setLastModifiedTime(script.toPath(), time);
+
+    assertFalse(manager.isLoadedAndUnchanged(script));
+    assertTrue(manager.loadScript(script));
+    ScriptInstance running = manager.getScript("Hello");
+    assertEquals(2, running.getScriptClass().getMethod("value").invoke(running.getInstance()));
+    assertTrue(manager.isLoadedAndUnchanged(script));
+  }
+
+  @Test
   void brokenEditKeepsTheRunningScript() throws Exception {
     File script = write("Hello.java", COUNTER_SCRIPT);
     assertTrue(manager.loadScript(script));

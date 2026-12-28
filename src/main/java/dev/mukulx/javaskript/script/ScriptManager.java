@@ -644,11 +644,7 @@ public class ScriptManager {
     for (File file : files) {
       String key = getScriptKey(file);
       Ahead known = ahead.get(file);
-      if (isDashDisabled(file)
-          || disabledScripts.contains(key)
-          || (known != null
-              && known.isCurrent(file)
-              && known.base().equals(compiler.baseFingerprint()))) {
+      if (isDashDisabled(file) || disabledScripts.contains(key)) {
         continue;
       }
       try {
@@ -656,6 +652,12 @@ public class ScriptManager {
         long lastModified = file.lastModified();
         long length = file.length();
         String source = Files.readString(file.toPath());
+        if (known != null
+            && known.isCurrent(file)
+            && known.source().equals(source)
+            && known.base().equals(compiler.baseFingerprint())) {
+          continue;
+        }
         if (DISABLED_MARKER_PATTERN.matcher(source).find()) {
           continue;
         }
@@ -821,17 +823,21 @@ public class ScriptManager {
     return ordered;
   }
 
-  /** The source of a script, without reading it again if it was just compiled ahead. */
+  /** Read the actual source and reuse its prepared copy if the bytes are unchanged. */
   private String read(File file) throws IOException {
+    String source = Files.readString(file.toPath());
     Ahead known = ahead.get(file);
-    return known != null && known.isCurrent(file)
-        ? known.source()
-        : Files.readString(file.toPath());
+    return known != null && known.source().equals(source) ? known.source() : source;
   }
 
   /** What the main-thread checks learned about a script before it is compiled. */
   private record Prepared(
-      String key, File file, String source, long lastModified, List<String> dependencies) {}
+      String key,
+      File file,
+      String source,
+      String rawSource,
+      long lastModified,
+      List<String> dependencies) {}
 
   /** The inputs a running script was activated from. */
   private record ActiveVersion(
@@ -1027,7 +1033,8 @@ public class ScriptManager {
 
     // Time first: a save in between then looks newer than what was read and is picked up again
     long lastModified = scriptFile.lastModified();
-    String scriptContent = read(scriptFile);
+    String rawSource = read(scriptFile);
+    String scriptContent = rawSource;
 
     // Fire pre-compile event allowing external plugins/addons to preprocess or cancel
     dev.mukulx.javaskript.event.ScriptPreCompileEvent preCompileEvent =
@@ -1053,7 +1060,12 @@ public class ScriptManager {
     }
 
     return new Prepared(
-        scriptKey, scriptFile, scriptContent, lastModified, extractDependencies(scriptContent));
+        scriptKey,
+        scriptFile,
+        scriptContent,
+        rawSource,
+        lastModified,
+        extractDependencies(scriptContent));
   }
 
   /**
@@ -1586,10 +1598,18 @@ public class ScriptManager {
   public boolean isLoadedAndUnchanged(File scriptFile) {
     String scriptKey = getScriptKey(scriptFile);
     ActiveVersion active = activeVersions.get(scriptKey);
-    return loadedScripts.containsKey(scriptKey)
-        && active != null
-        && active.prepared().file().toPath().normalize().equals(scriptFile.toPath().normalize())
-        && active.prepared().lastModified() == scriptFile.lastModified();
+    if (!loadedScripts.containsKey(scriptKey)
+        || active == null
+        || !active.prepared().file().toPath().normalize().equals(scriptFile.toPath().normalize())
+        || active.prepared().lastModified() != scriptFile.lastModified()) {
+      return false;
+    }
+    // Editors and deployment tools can preserve timestamps, even when content changes.
+    try {
+      return active.prepared().rawSource().equals(Files.readString(scriptFile.toPath()));
+    } catch (IOException e) {
+      return false;
+    }
   }
 
   public Map<String, ScriptInstance> getLoadedScripts() {
