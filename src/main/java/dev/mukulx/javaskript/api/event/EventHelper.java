@@ -143,7 +143,16 @@ public class EventHelper {
       boolean ignoreCancelled,
       Predicate<T> filter,
       Consumer<T> handler) {
+    return register(eventClass, priority, ignoreCancelled, filter, handler, -1);
+  }
 
+  private <T extends Event> EventSubscription<T> register(
+      Class<T> eventClass,
+      EventPriority priority,
+      boolean ignoreCancelled,
+      Predicate<T> filter,
+      Consumer<T> handler,
+      int maxExecutions) {
     if (eventClass == null) {
       throw new IllegalArgumentException("eventClass cannot be null");
     }
@@ -153,8 +162,13 @@ public class EventHelper {
 
     EventSubscriptionImpl<T> subscription =
         new EventSubscriptionImpl<>(eventClass, priority, ignoreCancelled, filter, handler);
+    subscription.maxExecutions = maxExecutions;
     subscription.register();
     subscriptions.add(subscription);
+    // A Folia region can finish a one-time listener before registration returns.
+    if (!subscription.isSubscribed()) {
+      subscriptions.remove(subscription);
+    }
     return subscription;
   }
 
@@ -170,7 +184,7 @@ public class EventHelper {
    * @return Active {@link EventSubscription}
    */
   public <T extends Event> EventSubscription<T> once(Class<T> eventClass, Consumer<T> handler) {
-    return on(eventClass, handler).maxExecutions(1);
+    return register(eventClass, EventPriority.NORMAL, false, null, handler, 1);
   }
 
   /**
@@ -183,7 +197,7 @@ public class EventHelper {
    */
   public <T extends Event> EventSubscription<T> once(
       Class<T> eventClass, Predicate<T> filter, Consumer<T> handler) {
-    return on(eventClass, filter, handler).maxExecutions(1);
+    return register(eventClass, EventPriority.NORMAL, false, filter, handler, 1);
   }
 
   /**
@@ -197,7 +211,7 @@ public class EventHelper {
    */
   public <T extends Event> EventSubscription<T> once(
       Class<T> eventClass, EventPriority priority, Predicate<T> filter, Consumer<T> handler) {
-    return on(eventClass, priority, filter, handler).maxExecutions(1);
+    return register(eventClass, priority, false, filter, handler, 1);
   }
 
   // ==========================================

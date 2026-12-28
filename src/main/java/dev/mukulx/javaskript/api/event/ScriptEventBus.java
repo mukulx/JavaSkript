@@ -75,8 +75,14 @@ public class ScriptEventBus {
         break;
       }
       // Removed before it runs, so a one-time listener that fires the event again is not re-entered
-      if (sub.isOnce() && !subs.remove(sub)) {
-        continue;
+      if (sub.isOnce()) {
+        if (!subs.remove(sub)) {
+          continue;
+        }
+        if (subs.isEmpty()) {
+          listeners.computeIfPresent(
+              key, (name, current) -> current == subs && current.isEmpty() ? null : current);
+        }
       }
       try {
         sub.getHandler().accept(ctx);
@@ -122,7 +128,13 @@ public class ScriptEventBus {
     String key = eventName.toLowerCase(Locale.ROOT);
     BusSubscription sub =
         new BusSubscription(scriptKey != null ? scriptKey : "unknown", eventName, handler, once);
-    listeners.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>()).add(sub);
+    listeners.compute(
+        key,
+        (name, current) -> {
+          List<BusSubscription> subs = current != null ? current : new CopyOnWriteArrayList<>();
+          subs.add(sub);
+          return subs;
+        });
     return sub;
   }
 
@@ -136,10 +148,12 @@ public class ScriptEventBus {
       return;
     }
     String key = sub.getEventName().toLowerCase(Locale.ROOT);
-    List<BusSubscription> subs = listeners.get(key);
-    if (subs != null) {
-      subs.remove(sub);
-    }
+    listeners.computeIfPresent(
+        key,
+        (name, subs) -> {
+          subs.remove(sub);
+          return subs.isEmpty() ? null : subs;
+        });
   }
 
   /**
@@ -152,8 +166,13 @@ public class ScriptEventBus {
     if (scriptKey == null) {
       return;
     }
-    for (List<BusSubscription> subs : listeners.values()) {
-      subs.removeIf(sub -> scriptKey.equalsIgnoreCase(sub.getScriptKey()));
+    for (String key : listeners.keySet()) {
+      listeners.computeIfPresent(
+          key,
+          (name, subs) -> {
+            subs.removeIf(sub -> scriptKey.equalsIgnoreCase(sub.getScriptKey()));
+            return subs.isEmpty() ? null : subs;
+          });
     }
   }
 
