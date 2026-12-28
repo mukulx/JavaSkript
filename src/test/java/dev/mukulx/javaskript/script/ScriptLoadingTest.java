@@ -97,6 +97,54 @@ class ScriptLoadingTest {
   }
 
   @Test
+  void disabledTextInsideAJavaTextBlockDoesNotDisableTheScript() throws Exception {
+    File script =
+        write("Hello.java", "public class Hello { String text = \"\"\"\n@Disabled\n\"\"\"; }");
+    manager.compileAhead(manager.getScriptsFolder()).get(60, TimeUnit.SECONDS);
+    var ahead = ScriptManager.class.getDeclaredField("ahead");
+    ahead.setAccessible(true);
+    assertTrue(((java.util.Map<?, ?>) ahead.get(manager)).containsKey(script));
+    assertTrue(manager.loadScript(script));
+    assertNotNull(manager.getScript("Hello"));
+  }
+
+  @Test
+  void dependencyExamplesInTextBlocksAreNotDownloaded() throws Exception {
+    var extract = ScriptManager.class.getDeclaredMethod("extractDependencies", String.class);
+    extract.setAccessible(true);
+    String source =
+        "// @dependency org.example:real:1.0\n"
+            + "public class Hello { String text = \"\"\"\n"
+            + "@ScriptDependency(\"org.example:fake:1.0\")\n"
+            + "// @dependency org.example:fake-comment:1.0\n"
+            + "\"\"\"; }";
+    assertEquals(List.of("org.example:real:1.0"), extract.invoke(manager, source));
+  }
+
+  @Test
+  void loadingDisabledCopyKeepsTheActiveScriptRunning() throws Exception {
+    File script = write("Hello.java", COUNTER_SCRIPT);
+    assertTrue(manager.loadScript(script));
+    ScriptInstance running = manager.getScript("Hello");
+    File copy = write("-Hello.java", COUNTER_SCRIPT);
+    assertFalse(manager.loadScript(copy));
+    assertSame(running, manager.getScript("Hello"));
+    assertEquals(0, field(running, "disabled"));
+  }
+
+  @Test
+  void loadingRenamedDisabledScriptUnloadsTheOldInstance() throws Exception {
+    File script = write("Hello.java", COUNTER_SCRIPT);
+    assertTrue(manager.loadScript(script));
+    ScriptInstance running = manager.getScript("Hello");
+    File disabled = new File(script.getParentFile(), "-Hello.java");
+    Files.move(script.toPath(), disabled.toPath());
+    assertFalse(manager.loadScript(disabled));
+    assertNull(manager.getScript("Hello"));
+    assertEquals(1, field(running, "disabled"));
+  }
+
+  @Test
   void reloadReplacesTheRunningInstance() throws Exception {
     File script = write("Hello.java", COUNTER_SCRIPT);
     assertTrue(manager.loadScript(script));

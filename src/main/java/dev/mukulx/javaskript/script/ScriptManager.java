@@ -4,6 +4,7 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.script.compiler.CompilationCache;
 import dev.mukulx.javaskript.script.compiler.CompileResult;
 import dev.mukulx.javaskript.script.compiler.ScriptCompiler;
+import dev.mukulx.javaskript.script.compiler.SourceScanner;
 import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
 import java.io.File;
 import java.io.IOException;
@@ -29,9 +30,9 @@ public class ScriptManager {
   // Only a real marker counts: an annotation (optionally after other annotations) or a comment
   // that starts its line. A mention of "@Disabled" inside prose or a string must not skip a script.
   private static final Pattern DISABLED_MARKER_PATTERN =
-      Pattern.compile(
-          "(?m)^\\s*(?:(?:@\\w+(?:\\([^)]*\\))?\\s+)*@Disabled\\b"
-              + "|(?://\\s*|/\\*\\s*)@disabled\\b)");
+      Pattern.compile("(?m)^\\s*(?:(?:@\\w+(?:\\([^)]*\\))?\\s+)*@Disabled\\b)");
+  private static final Pattern DISABLED_COMMENT_PATTERN =
+      Pattern.compile("(?://\\s*|/\\*\\s*)@disabled\\b");
   private static final Pattern DEPENDENCY_QUOTE_PATTERN = Pattern.compile("\"([^\"]+)\"");
   private static final Pattern DEPENDENCY_COMMENT_PATTERN =
       Pattern.compile("//\\s*@dependency\\s+([^\\s]+)");
@@ -658,7 +659,7 @@ public class ScriptManager {
             && known.base().equals(compiler.baseFingerprint())) {
           continue;
         }
-        if (DISABLED_MARKER_PATTERN.matcher(source).find()) {
+        if (markedDisabled(source)) {
           continue;
         }
         List<File> dependencies = cachedDependencies(extractDependencies(source));
@@ -1006,16 +1007,22 @@ public class ScriptManager {
     }
 
     String scriptKey = getScriptKey(scriptFile);
-    alerts.forget(scriptKey);
 
-    // Check if dash-disabled (filename starts with -)
+    // A dashed backup may share a key with a separate, still-active script. Only unload
+    // when the running file itself was disabled or moved to the dashed path.
     if (isDashDisabled(scriptFile)) {
       plugin.debug("Script is dash-disabled, skipping: " + scriptKey);
-      if (loadedScripts.containsKey(scriptKey)) {
+      ScriptInstance running = loadedScripts.get(scriptKey);
+      if (running == null) {
+        alerts.forget(scriptKey);
+      } else if (!running.getScriptFile().exists() || isDashDisabled(running.getScriptFile())) {
+        alerts.forget(scriptKey);
         unloadScript(scriptKey);
       }
       return null;
     }
+
+    alerts.forget(scriptKey);
 
     // Check if disabled via disabled-scripts.json
     if (disabledScripts.contains(scriptKey)) {
@@ -1051,7 +1058,7 @@ public class ScriptManager {
     scriptContent = preCompileEvent.getSourceCode();
 
     // Early check for @Disabled annotation or // @disabled comment before compiling/resolving
-    if (DISABLED_MARKER_PATTERN.matcher(scriptContent).find()) {
+    if (markedDisabled(scriptContent)) {
       plugin.debug("Script marked as disabled in file, skipping: " + scriptKey);
       if (isReload) {
         unloadScript(scriptKey);
@@ -1839,15 +1846,45 @@ public class ScriptManager {
     return key;
   }
 
+  private static boolean markedDisabled(String source) {
+    if (!source.contains("@Disabled") && !source.contains("@disabled")) {
+      return false;
+    }
+    boolean[] commentMarker = {false};
+    String code =
+        SourceScanner.code(
+            source,
+            comment -> {
+              if (DISABLED_COMMENT_PATTERN.matcher(comment).lookingAt()) {
+                commentMarker[0] = true;
+              }
+            });
+    return commentMarker[0] || DISABLED_MARKER_PATTERN.matcher(code).find();
+  }
+
   /**
    * Extract Maven dependencies from script source code Supports both @ScriptDependency annotation
    * and // @dependency comments
    */
   private List<String> extractDependencies(String sourceCode) {
     List<String> dependencies = new ArrayList<>();
+    if (!sourceCode.contains("@ScriptDependenc") && !sourceCode.contains("@dependency")) {
+      return dependencies;
+    }
+    List<String> commentDependencies = new ArrayList<>();
+    String code =
+        SourceScanner.code(
+            sourceCode,
+            comment -> {
+              Matcher marker = DEPENDENCY_COMMENT_PATTERN.matcher(comment);
+              if (marker.lookingAt()) {
+                commentDependencies.add(marker.group(1).trim());
+              }
+            });
 
     Matcher annotationMatcher = DEPENDENCY_ANNOTATION_PATTERN.matcher(sourceCode);
     while (annotationMatcher.find()) {
+      if (code.charAt(annotationMatcher.start()) != '@') continue;
       String dependenciesStr = annotationMatcher.group(1);
       Matcher quoteMatcher = DEPENDENCY_QUOTE_PATTERN.matcher(dependenciesStr);
 
@@ -1859,9 +1896,7 @@ public class ScriptManager {
       }
     }
 
-    Matcher commentMatcher = DEPENDENCY_COMMENT_PATTERN.matcher(sourceCode);
-    while (commentMatcher.find()) {
-      String dep = commentMatcher.group(1).trim();
+    for (String dep : commentDependencies) {
       if (!dep.isEmpty() && !dependencies.contains(dep)) {
         dependencies.add(dep);
       }

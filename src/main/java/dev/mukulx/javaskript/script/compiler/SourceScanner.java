@@ -1,12 +1,13 @@
 package dev.mukulx.javaskript.script.compiler;
 
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Finds declarations in script source without being misled by comments, strings or nesting. */
-final class SourceScanner {
+public final class SourceScanner {
 
   private static final Pattern PUBLIC_TYPE =
       Pattern.compile(
@@ -56,7 +57,12 @@ final class SourceScanner {
   }
 
   /** The source with comments and literals replaced by as many spaces; line breaks stay. */
-  static String code(String source) {
+  public static String code(String source) {
+    return code(source, null);
+  }
+
+  /** Also reports real comments before they are blanked, for script directives. */
+  public static String code(String source, Consumer<String> comments) {
     StringBuilder out = new StringBuilder(source);
     int length = source.length();
     int i = 0;
@@ -66,9 +72,11 @@ final class SourceScanner {
       if (source.startsWith("//", i)) {
         int end = source.indexOf('\n', i);
         i = end < 0 ? length : end;
+        if (comments != null) comments.accept(source.substring(start, i));
       } else if (source.startsWith("/*", i)) {
         int end = source.indexOf("*/", i + 2);
         i = end < 0 ? length : end + 2;
+        if (comments != null) comments.accept(source.substring(start, i));
       } else if (source.startsWith("\"\"\"", i)) {
         i = skipLiteral(source, i + 3, "\"\"\"", true);
       } else if (c == '"' || c == '\'') {
