@@ -93,9 +93,17 @@ public final class PlayerData {
 
   /** Add to a number, which starts at 0. Negative amounts subtract. Returns the new value. */
   public long add(String key, long amount) {
-    return ((Number)
-            change(key, old -> isDecimal(old) ? toDouble(old) + amount : toLong(old) + amount))
-        .longValue();
+    Number result =
+        (Number)
+            change(
+                key,
+                old -> {
+                  if (isDecimal(old)) {
+                    return Double.valueOf(finite(toDouble(old) + amount));
+                  }
+                  return Long.valueOf(Math.addExact(toLong(old), amount));
+                });
+    return result.longValue();
   }
 
   /** Add to a number, which starts at 0. Negative amounts subtract. Returns the new value. */

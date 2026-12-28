@@ -90,6 +90,24 @@ class PlayerDataTest {
   }
 
   @Test
+  void addingWholeNumbersPreservesTheirTypeAndPrecision() {
+    PlayerData data = PlayerData.of(ALEX);
+    data.set("coins", 9_007_199_254_740_992L);
+    assertEquals(9_007_199_254_740_993L, data.add("coins", 1L));
+    assertEquals(9_007_199_254_740_993L, data.get("coins"));
+    assertEquals(3L, data.add("new", 3L));
+    assertEquals(3L, data.get("new"));
+    data.set("full", Long.MAX_VALUE);
+    assertThrows(ArithmeticException.class, () -> data.add("full", 1L));
+    assertEquals(Long.MAX_VALUE, data.get("full"));
+
+    restart();
+
+    assertEquals(9_007_199_254_740_993L, PlayerData.of(ALEX).get("coins"));
+    assertEquals(3L, PlayerData.of(ALEX).get("new"));
+  }
+
+  @Test
   void everyScriptSharesTheSameObject() {
     assertSame(PlayerData.of(ALEX), PlayerData.of(ALEX));
   }
