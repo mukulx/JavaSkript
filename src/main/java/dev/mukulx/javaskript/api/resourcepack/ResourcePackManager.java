@@ -172,7 +172,7 @@ public final class ResourcePackManager implements Listener {
     URI uri = checkUrl(url);
     String id = ResourcePackBuilder.packId(checkOwner(owner), name);
     return ResourcePackInfo.resourcePackInfo()
-        .id(ResourcePack.uuidFor(id))
+        .id(ResourcePack.uuidFor(id, ""))
         .uri(uri)
         .computeHashAndBuild()
         .thenApply(info -> registerExternal(owner, name, url, info.hash(), priority, required));
@@ -431,6 +431,12 @@ public final class ResourcePackManager implements Listener {
     }
 
     List<UUID> removed = removed(old, next);
+    if (!removed.isEmpty()) {
+      statuses.values().forEach(byPack -> removed.forEach(byPack::remove));
+      if (merged == null) {
+        loadedParts.clear();
+      }
+    }
     List<ResourcePack> toSend = toSend(old, next);
     if (removed.isEmpty() && toSend.isEmpty()) {
       return;
@@ -535,10 +541,6 @@ public final class ResourcePackManager implements Listener {
 
   /** Whether the player has downloaded and applied the pack. */
   public boolean isLoaded(Player player, ResourcePack pack) {
-    if (isMerged(pack)) {
-      Map<String, String> loaded = loadedParts.getOrDefault(player.getUniqueId(), Map.of());
-      return pack.getHash().equals(loaded.get(pack.getId()));
-    }
     return getStatus(player, pack).orElse(null) == Status.SUCCESSFULLY_LOADED;
   }
 
@@ -585,7 +587,7 @@ public final class ResourcePackManager implements Listener {
           .forEach(
               (id, hash) -> {
                 ResourcePack part = packs.get(id);
-                if (part != null && !hash.equals(loaded.get(id))) {
+                if (part != null && hash.equals(part.getHash()) && !hash.equals(loaded.get(id))) {
                   notify(part, player, event.getStatus());
                 }
               });
@@ -639,6 +641,8 @@ public final class ResourcePackManager implements Listener {
         pendingMerge = null;
         merged = null;
         outgoing = List.of();
+        statuses.clear();
+        loadedParts.clear();
       }
       if (ids.isEmpty()) {
         return;
@@ -807,8 +811,8 @@ public final class ResourcePackManager implements Listener {
   }
 
   private ResourcePack findByUniqueId(UUID uuid) {
-    for (ResourcePack pack : packs.values()) {
-      if (pack.getUniqueId().equals(uuid)) {
+    for (ResourcePack pack : outgoing) {
+      if (!MERGED_ID.equals(pack.getId()) && pack.getUniqueId().equals(uuid)) {
         return pack;
       }
     }

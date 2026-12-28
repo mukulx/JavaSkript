@@ -117,15 +117,69 @@ class ResourcePackManagerTest {
         assertEquals(List.of("a", "b"), heard.stream().sorted().toList());
 
         heard.clear();
-        manager.builder("b", "x").file("b", "2").onLoaded(p -> heard.add("b2")).register();
+        ResourcePack b2 =
+            manager.builder("b", "x").file("b", "2").onLoaded(p -> heard.add("b2")).register();
         runAll(later);
-        manager.onStatus(loaded);
+        UUID updated = manager.merge().pack().getUniqueId();
+        assertFalse(updated.equals(UUID.fromString(merged)));
+        assertFalse(manager.isLoaded(player, b2));
+        manager.onStatus(loaded); // a late result of the previous download
+        assertFalse(manager.isLoaded(player, b2));
+        assertTrue(heard.isEmpty());
+        manager.onStatus(
+            new PlayerResourcePackStatusEvent(player, updated, Status.SUCCESSFULLY_LOADED));
+        assertTrue(manager.isLoaded(player, b2));
         assertEquals(List.of("b2"), heard);
 
         manager.unregister("a:x");
         manager.unregister("b:x");
         runAll(later);
-        verify(player).removeResourcePacks(List.of(UUID.fromString(merged)));
+        verify(player).removeResourcePacks(List.of(updated));
+      } finally {
+        manager.shutdown();
+      }
+    }
+  }
+
+  @Test
+  void lateStatusDoesNotMarkAReplacementPackLoaded(@TempDir Path temp) {
+    Player player = mock(Player.class);
+    when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+    JavaSkriptPlugin plugin = TestPlugin.create(temp.toFile());
+    try (var bukkit = mockStatic(Bukkit.class);
+        var util = mockStatic(ServerUtil.class)) {
+      bukkit.when(Bukkit::getOnlinePlayers).thenReturn(List.of(player));
+      util.when(() -> ServerUtil.runForPlayer(any(), any(), any()))
+          .thenAnswer(
+              call -> {
+                call.getArgument(2, Runnable.class).run();
+                return null;
+              });
+      ResourcePackManager manager = new ResourcePackManager(plugin);
+      try {
+        ResourcePack old =
+            manager.registerExternal(
+                "owner", "pack", "https://example.invalid/old.zip", "a".repeat(40), 0, false);
+        manager.onStatus(
+            new PlayerResourcePackStatusEvent(
+                player, old.getUniqueId(), Status.SUCCESSFULLY_LOADED));
+        assertTrue(manager.isLoaded(player, old));
+
+        ResourcePack updated =
+            manager.registerExternal(
+                "owner", "pack", "https://example.invalid/new.zip", "b".repeat(40), 0, false);
+        assertFalse(updated.getUniqueId().equals(old.getUniqueId()));
+        assertFalse(manager.isLoaded(player, updated));
+        manager.onStatus(
+            new PlayerResourcePackStatusEvent(
+                player, old.getUniqueId(), Status.SUCCESSFULLY_LOADED));
+        assertFalse(manager.isLoaded(player, updated));
+        manager.onStatus(
+            new PlayerResourcePackStatusEvent(
+                player, updated.getUniqueId(), Status.SUCCESSFULLY_LOADED));
+        assertTrue(manager.isLoaded(player, updated));
+        manager.unregister(updated.getId());
+        assertFalse(manager.isLoaded(player, updated));
       } finally {
         manager.shutdown();
       }

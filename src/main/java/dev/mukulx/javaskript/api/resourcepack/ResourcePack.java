@@ -53,7 +53,7 @@ public final class ResourcePack {
       List<TextEffect> effects) {
     this.id = id;
     this.namespace = namespace;
-    this.uuid = uuidFor(id);
+    this.uuid = uuidFor(id, hash);
     this.hash = hash;
     this.data = data;
     this.externalUri = externalUri;
@@ -67,10 +67,12 @@ public final class ResourcePack {
   }
 
   /**
-   * The id clients know the pack by. Stable, so a pack that did not change is not downloaded again.
+   * An unchanged version has a stable client id. Different contents need different ids because the
+   * client reports download status by id, not by hash.
    */
-  static UUID uuidFor(String id) {
-    return UUID.nameUUIDFromBytes(("javaskript-pack:" + id).getBytes(StandardCharsets.UTF_8));
+  static UUID uuidFor(String id, String hash) {
+    return UUID.nameUUIDFromBytes(
+        ("javaskript-pack:" + id + ":" + hash).getBytes(StandardCharsets.UTF_8));
   }
 
   /** Unique id in the form {@code owner:name}, e.g. {@code weapons:main}. */
@@ -84,8 +86,9 @@ public final class ResourcePack {
   }
 
   /**
-   * The id clients know the pack by when it is sent on its own. Packs are normally merged into one,
-   * which has its own id; use {@link ResourcePackHelper#isLoaded} to see whether a player has it.
+   * The id clients know the pack by when it is sent on its own. It stays the same for unchanged
+   * contents and changes when the hash changes. Packs are normally merged into one, which has its
+   * own id; use {@link ResourcePackHelper#isLoaded} to see whether a player has it.
    */
   public UUID getUniqueId() {
     return uuid;
