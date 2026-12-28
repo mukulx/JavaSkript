@@ -56,18 +56,24 @@ public class HttpHelper {
     closed = true;
   }
 
-  /** Run a callback on the server thread, unless its script or the plugin has since stopped. */
   /** Drop open connections. Only for the plugin's own helper, which owns the client. */
   public void shutdown() {
     closed = true;
     httpClient.shutdownNow();
   }
 
+  /** Run a callback on the server thread, unless its script or the plugin has since stopped. */
   void deliver(Runnable callback) {
     if (closed || plugin == null || !plugin.isEnabled()) {
       return;
     }
-    ServerUtil.runSync(plugin, callback);
+    ServerUtil.runSync(
+        plugin,
+        () -> {
+          if (!closed && plugin.isEnabled()) {
+            callback.run();
+          }
+        });
   }
 
   /** Log a failure nobody handled. Only the host is named: URLs can carry tokens. */
