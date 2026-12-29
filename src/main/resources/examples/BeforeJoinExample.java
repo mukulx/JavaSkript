@@ -49,6 +49,6 @@ public class BeforeJoinExample extends Script {
     player.displayName(Component.text(answers.text("nick")));
     data(player).set("welcomed", true);
     data(player).set("volume", answers.whole("volume"));
-    send(player, "<green>Welcome to team " + answers.text("team") + "!");
+    send(player, "<green>Welcome to team {team}!", "team", answers.text("team"));
   }
 }

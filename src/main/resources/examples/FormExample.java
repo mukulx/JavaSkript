@@ -67,6 +67,6 @@ public class FormExample extends Script {
     }
     data(player).set("volume", answers.whole("volume"));
     player.displayName(Component.text(nick));
-    send(player, "<green>Saved. Your color is " + answers.text("color"));
+    send(player, "<green>Saved. Your color is {color}", "color", answers.text("color"));
   }
 }

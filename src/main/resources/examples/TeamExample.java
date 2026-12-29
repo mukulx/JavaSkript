@@ -77,7 +77,7 @@ public class TeamExample extends Script {
     try {
       Teams.create(name.toLowerCase(), name, player);
     } catch (IllegalArgumentException e) {
-      send(player, "<red>" + e.getMessage()); // name taken or not allowed, or already in a team
+      send(player, "<red>" + safe(e.getMessage())); // name taken or not allowed, or already in a team
     }
   }
 
@@ -93,7 +93,7 @@ public class TeamExample extends Script {
   }
 
   private void showInfo(Player player, Team team) {
-    send(player, "<gold>" + team.getName() + " <gray>(" + team.getSize() + " members)");
+    send(player, "<gold>" + safe(team.getName()) + " <gray>(" + team.getSize() + " members)");
     send(player, "<gray>Bank: <yellow>" + Economy.format(team.getBalance()));
   }
 

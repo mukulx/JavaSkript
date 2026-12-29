@@ -19,10 +19,15 @@ public class ChatAPIExample extends Script {
                 .onTimeout(who -> send(who, "<gray>Too slow"))
                 .send());
 
-    // The next message of the player is the answer, and nobody else sees it
+    // The next message of the player is the answer, and nobody else sees it. {title} shows it as
+    // typed: "Title: " + text would let players write colors and buttons into your messages
     demos.put(
         "question",
-        p -> chat.prompt(p, "<yellow>Your title?", (who, text) -> send(who, "Title: " + text)));
+        p ->
+            chat.prompt(
+                p,
+                "<yellow>Your title?",
+                (who, text) -> send(who, "<gold>Title: <white>{title}", "title", text)));
     demos.put(
         "number",
         p ->

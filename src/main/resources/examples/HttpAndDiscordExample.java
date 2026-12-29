@@ -16,7 +16,7 @@ public class HttpAndDiscordExample extends Script {
             Http.get(
                 "https://api.github.com/zen",
                 (status, body) ->
-                    send(player, status == 200 ? "<gray><italic>" + body : "<red>No answer")));
+                    send(player, status == 200 ? "<gray><italic>" + safe(body) : "<red>No answer")));
   }
 
   private void discord(Player player, String action, int color) {

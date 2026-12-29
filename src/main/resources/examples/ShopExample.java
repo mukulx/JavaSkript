@@ -72,6 +72,6 @@ public class ShopExample extends Script {
 
   private void rename(Player player, String name) {
     player.displayName(Component.text(name));
-    send(player, "<green>You are now " + name.replace("<", ""));
+    send(player, "<green>You are now {name}", "name", name);
   }
 }

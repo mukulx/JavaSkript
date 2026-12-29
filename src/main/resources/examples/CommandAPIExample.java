@@ -16,7 +16,7 @@ public class CommandAPIExample extends Script {
         .executesPlayer(
             (player, ctx) -> {
               player.teleportAsync(warps.get(ctx.getString("name")));
-              ctx.replySuccess("Welcome to " + ctx.getString("name"));
+              ctx.replySuccess("Welcome to " + safe(ctx.getString("name")));
             })
         // /mywarp set <name>
         .subcommand(
