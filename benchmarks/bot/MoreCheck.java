@@ -459,12 +459,10 @@ public class MoreCheck {
   private static void step(String name) throws Exception {
     int before = bot.chat.size();
     bot.command("more " + name);
-    Predicate<Bot> done = b -> b.chat.subList(before, b.chat.size()).contains("done " + name);
+    Predicate<Bot> done = b -> b.chat.stream().skip(before).anyMatch(("done " + name)::equals);
     bot.await("done " + name, done);
     List<String> bad =
-        bot.chat.subList(before, bot.chat.size()).stream()
-            .filter(l -> l.startsWith("BAD"))
-            .toList();
+        bot.chat.stream().skip(before).filter(l -> l.startsWith("BAD")).toList();
     that(bad.isEmpty(), bad.toString());
   }
 

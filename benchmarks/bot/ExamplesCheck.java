@@ -68,6 +68,9 @@ public class ExamplesCheck {
   }
 
   private static void check(String name, Check check) {
+    if (!name.contains(System.getenv().getOrDefault("ONLY", ""))) {
+      return;
+    }
     try {
       check.run();
       Bot.log("ok     " + name);
@@ -105,7 +108,9 @@ public class ExamplesCheck {
   }
 
   private static String since(Bot of, int before) {
-    return String.join(" / ", of.chat.subList(Math.min(before, of.chat.size()), of.chat.size()));
+    // A copy, as lines arrive meanwhile
+    List<String> chat = List.copyOf(of.chat);
+    return String.join(" / ", chat.subList(Math.min(before, chat.size()), chat.size()));
   }
 
   // ==========================================
