@@ -22,6 +22,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 - **ShopExample.java** - Start here: a shop, a sidebar and saved player data in one short script without imports
 - **FormExample.java** - Dialogs with icons, inputs, pages and input checks in one short script
 - **BeforeJoinExample.java** - Dialogs before a player joins: rules, a form and what they answered
+- **ItemAbilitiesExample.java** - Items players can eat, block with, wear or fly with, in one line each
 - **GUIExample.java** - Menus with pages, a back button and clickable items
 - **DialogExample.java** - Native Minecraft dialogs (alerts, confirmations, multi-action menus, forms)
 - **PDCExample.java** - PersistentDataContainer (PDC / NBT) on items and entities

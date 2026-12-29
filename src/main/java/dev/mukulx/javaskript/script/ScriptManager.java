@@ -1671,6 +1671,7 @@ public class ScriptManager {
       "TitleExample.java",
       "WelcomeScript.java",
       "CommandAPIExample.java",
+      "ItemAbilitiesExample.java",
       "ItemBuilderExample.java",
       "CooldownExample.java",
       "EventAndPlayerExample.java",
