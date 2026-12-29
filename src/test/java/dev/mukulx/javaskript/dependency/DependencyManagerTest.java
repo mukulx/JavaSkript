@@ -165,6 +165,20 @@ class DependencyManagerTest {
   }
 
   @Test
+  void whatTheMirrorDoesNotHaveComesFromMavenCentral() throws Exception {
+    publish("a", "1", true, dependencies(dependency("b", "1", "")));
+    Path mirror = temp.resolve("mirror");
+    Files.move(repository, mirror);
+    publish("b", "1", true, "");
+
+    DependencyManager both =
+        new DependencyManager(plugin, mirror.toUri().toString(), repository.toUri().toString());
+
+    assertEquals(List.of("g-a-1.jar", "g-b-1.jar"), names(both.resolveDependency("g:a:1")));
+    assertTrue(both.resolveDependency("g:nowhere:1").isEmpty());
+  }
+
+  @Test
   void worksWithoutTheRepositoryOnceEverythingIsDownloaded() throws Exception {
     publish("a", "1", true, dependencies(dependency("b", "1", "")));
     publish("b", "1", true, "");

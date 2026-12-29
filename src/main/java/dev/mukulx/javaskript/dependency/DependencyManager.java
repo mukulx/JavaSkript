@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.dependency;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import io.papermc.paper.plugin.loader.library.impl.MavenLibraryResolver;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,7 +47,7 @@ public class DependencyManager {
   private static final Set<Integer> BUSY = Set.of(429, 502, 503, 504);
 
   private final JavaSkriptPlugin plugin;
-  private final String repository;
+  private final List<String> repositories;
   private final File libsDirectory;
   private final File pomDirectory;
   private final Map<String, List<File>> resolvedDependencies = new ConcurrentHashMap<>();
@@ -97,15 +98,20 @@ public class DependencyManager {
   private record Pending(Artifact artifact, Set<String> exclusions) {}
 
   public DependencyManager(JavaSkriptPlugin plugin) {
-    this(plugin, MAVEN_CENTRAL);
+    // Paper asks plugins to use its mirror, because Maven Central blocks servers that download
+    // too much. Central itself is only asked for what the mirror does not have.
+    this(
+        plugin,
+        MavenLibraryResolver.MAVEN_CENTRAL_DEFAULT_MIRROR.replaceAll("/*$", "/"),
+        MAVEN_CENTRAL);
   }
 
   /**
-   * @param repository base URL ending in a slash; replaced by tests
+   * @param repositories base URLs ending in a slash, asked in this order; replaced by tests
    */
-  DependencyManager(JavaSkriptPlugin plugin, String repository) {
+  DependencyManager(JavaSkriptPlugin plugin, String... repositories) {
     this.plugin = plugin;
-    this.repository = repository;
+    this.repositories = List.of(repositories);
     String cacheFolderName = plugin.getConfig().getString("dependencies.cache-folder", "libs");
     this.libsDirectory = new File(plugin.getDataFolder(), cacheFolderName);
     this.pomDirectory = new File(libsDirectory, "poms");
@@ -276,13 +282,28 @@ public class DependencyManager {
       throw new NotCachedException(local.getName());
     }
 
-    String url = repository + artifact.path(extension);
-    if (extension.equals(".jar")) {
+    Files.createDirectories(directory.toPath());
+    IOException failure = null;
+    for (String repository : repositories) {
+      try {
+        return download(repository + artifact.path(extension), local);
+      } catch (IOException e) {
+        if (failure != null) {
+          e.addSuppressed(failure);
+        }
+        failure = e;
+      }
+    }
+    throw failure;
+  }
+
+  private File download(String url, File local) throws IOException {
+    Path directory = local.getParentFile().toPath();
+    if (url.endsWith(".jar")) {
       plugin.getLogger().info("Downloading: " + url);
     }
-    Files.createDirectories(directory.toPath());
     // Unique name, so two scripts resolving the same artifact never write the same temp file
-    Path temp = Files.createTempFile(directory.toPath(), local.getName(), ".tmp");
+    Path temp = Files.createTempFile(directory, local.getName(), ".tmp");
     try {
       try (InputStream in = open(url)) {
         Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
