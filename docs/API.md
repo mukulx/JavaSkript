@@ -917,6 +917,52 @@ ItemStack sword = items.create(Material.NETHERITE_SWORD)
 - **Leather Armor:** `color(Color color)`, `color(int r, int g, int b)`, `color(int rgbHex)`
 - **Potions:** `potionType(PotionType type)`, `potionColor(Color color)`, `addPotionEffect(PotionEffect effect)`
 
+**Item Abilities:**
+
+What an item can do, in one method each. They work the same on every version from 1.21.11 to 26.4.1, although the game and Paper call some of them differently. Each one is part of the item, so it stays after a restart and needs no event.
+
+```java
+item(Material.STICK, "<gold>Snack").food(5, 6).cooldown(10, "myscript:snack");
+item(Material.DIAMOND_SWORD, "Guard").blocks(0.5).attackDamage(9);
+item(Material.GOLD_BLOCK, "Crown").wearable(EquipmentSlot.HEAD);
+```
+
+| Method | What the item does |
+|--------|--------------------|
+| `food(points, saturation)`, `alwaysEdible()` | Can be eaten, also without hunger |
+| `drink()` | Can be drunk |
+| `consumeSeconds(seconds)` | Takes this long to eat or drink |
+| `consumeEffect(effects...)`, `consumeEffect(chance, effects...)` | Gives potion effects, or a `ConsumeEffect` such as `clearAllStatusEffects()` |
+| `remainder(item)` | Leaves this behind after it was used |
+| `cooldown(seconds)`, `cooldown(seconds, group)` | Has to wait after it was eaten, thrown or used. Without a group, every item of the material waits |
+| `blocks()`, `blocks(part)` | Blocks like a shield, or a part of the damage from 0 to 1 |
+| `totem()`, `totem(effects...)` | Saves from death while held |
+| `attackDamage(damage)`, `attackSpeed(speed)` | Hits this hard and this often, as the item shows it |
+| `weapon(damagePerHit, disableShieldSeconds)` | Wears off when hitting, and stops shields |
+| `swing(animation, ticks)` | Moves the arm differently |
+| `wearable(slot)`, `wearable(slot, armor)` | Can be worn, with the look of an armor such as `"diamond"` |
+| `glider()` | Flies like an elytra |
+| `attribute(attribute, amount, slotGroup)` | Changes an attribute of who holds or wears it, and keeps those it has |
+| `maxStack(size)` | Stacks up to 99. More than 1 takes the durability away, as the game has no items with both |
+| `maxDamage(damage)`, `repairableWith(materials...)`, `enchantable(value)` | Breaks, can be repaired and enchanted |
+| `fireproof()` | Does not burn when dropped |
+| `mines(speed, blocks)` | Breaks blocks, or a group like `Tag.MINEABLE_PICKAXE`, at this speed and gets their drops |
+| `canBreak(blocks)`, `canPlaceOn(blocks)` | Works on these blocks in adventure mode |
+| `itemModel(model)` | Looks like another item or `pack.itemModel("ruby")` |
+| `glint(true)`, `glint(false)` | Shimmers without an enchantment, or never |
+| `rarity(rarity)`, `tooltipStyle(style)` | Changes the color of the name and the frame of the tooltip |
+| `hideTooltip()`, `hideInTooltip("lore", ...)` | Shows no tooltip, or leaves parts out |
+
+`item(material, text)` hides all details in the tooltip. To show the attack damage, call `removeFlags(ItemFlag.HIDE_ATTRIBUTES)` or use `ItemBuilder.of(material)`.
+
+To change an item that exists already: `ItemBuilder.from(item).glider().build()`.
+
+**Every other data component of the game**, by its name and value [as in `/give`](https://minecraft.wiki/w/Data_component_format):
+
+- `data("jukebox_playable", "'minecraft:pigstep'")`, `data("intangible_projectile")` - Works without imports. If the version of the server does not have it, the console says so once and the item goes without it
+- `data(DataComponentTypes.REPAIR_COST, 5)` - The same with Paper's classes
+- `removeData("food", "consumable")` - Take away what the item or its material has, e.g. bread nobody can eat
+
 **PersistentDataContainer (PDC):**
 - `pdc(String key, String value)`
 - `pdc(String key, int value)`
