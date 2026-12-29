@@ -1,13 +1,38 @@
 package dev.mukulx.javaskript.api.gui;
 
 import dev.mukulx.javaskript.util.TextUtil;
+import io.papermc.paper.datacomponent.DataComponentBuilder;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.BlocksAttacks;
+import io.papermc.paper.datacomponent.item.Consumable;
+import io.papermc.paper.datacomponent.item.DamageResistant;
+import io.papermc.paper.datacomponent.item.DeathProtection;
+import io.papermc.paper.datacomponent.item.Enchantable;
+import io.papermc.paper.datacomponent.item.Equippable;
+import io.papermc.paper.datacomponent.item.FoodProperties;
+import io.papermc.paper.datacomponent.item.Repairable;
+import io.papermc.paper.datacomponent.item.SwingAnimation;
+import io.papermc.paper.datacomponent.item.UseCooldown;
+import io.papermc.paper.datacomponent.item.UseRemainder;
+import io.papermc.paper.datacomponent.item.Weapon;
+import io.papermc.paper.datacomponent.item.blocksattacks.DamageReduction;
+import io.papermc.paper.datacomponent.item.consumable.ConsumeEffect;
+import io.papermc.paper.registry.set.RegistryKeySet;
 import java.util.*;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.BlockType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.ItemRarity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.*;
 import org.bukkit.persistence.PersistentDataType;
@@ -453,6 +478,463 @@ public class ItemBuilder implements Cloneable {
     if (meta == null || key == null) return false;
     return meta.getPersistentDataContainer()
         .has(new NamespacedKey("javaskript", key.toLowerCase(Locale.ROOT).replace(" ", "_")));
+  }
+
+  // ==========================================
+  // Food & Drinks
+  // ==========================================
+
+  /** Let players eat the item: 1 point is half a drumstick, bread has 5 and a saturation of 6. */
+  public ItemBuilder food(int points, double saturation) {
+    return edit(
+        stack -> {
+          FoodProperties old = stack.getData(DataComponentTypes.FOOD);
+          stack.setData(
+              DataComponentTypes.FOOD,
+              FoodProperties.food()
+                  .nutrition(Math.max(0, points))
+                  .saturation((float) Math.max(0, saturation))
+                  .canAlwaysEat(old != null && old.canAlwaysEat()));
+          ItemAbilities.edible(stack);
+        });
+  }
+
+  /** Let players eat the item when they are not hungry, like a golden apple. */
+  public ItemBuilder alwaysEdible() {
+    return edit(
+        stack -> {
+          FoodProperties old = stack.getData(DataComponentTypes.FOOD);
+          FoodProperties.Builder food = FoodProperties.food().canAlwaysEat(true);
+          if (old != null) {
+            food.nutrition(old.nutrition()).saturation(old.saturation());
+          }
+          stack.setData(DataComponentTypes.FOOD, food);
+          ItemAbilities.edible(stack);
+        });
+  }
+
+  /** Let players drink the item. It needs no {@link #food}. */
+  public ItemBuilder drink() {
+    Consumable potion = Material.POTION.getDefaultData(DataComponentTypes.CONSUMABLE);
+    return edit(
+        stack ->
+            ItemAbilities.consumable(
+                stack,
+                consumable -> {
+                  consumable
+                      .animation(potion.animation())
+                      .hasConsumeParticles(potion.hasConsumeParticles());
+                  ItemAbilities.copy(
+                      potion, Consumable.class, consumable, Consumable.Builder.class, "sound");
+                }));
+  }
+
+  /** How long it takes to eat or drink the item. Most food takes 1.6 seconds. */
+  public ItemBuilder consumeSeconds(double seconds) {
+    return edit(
+        stack ->
+            ItemAbilities.consumable(
+                stack, consumable -> consumable.consumeSeconds((float) Math.max(0, seconds))));
+  }
+
+  /** Effects for who eats or drinks the item. */
+  public ItemBuilder consumeEffect(PotionEffect... effects) {
+    return consumeEffect(1, effects);
+  }
+
+  /**
+   * Effects for who eats or drinks the item.
+   *
+   * @param chance from 0 to 1
+   */
+  public ItemBuilder consumeEffect(double chance, PotionEffect... effects) {
+    float probability = (float) Math.clamp(chance, 0, 1);
+    return consumeEffect(ConsumeEffect.applyStatusEffects(List.of(effects), probability));
+  }
+
+  /** What else happens, e.g. {@code ConsumeEffect.clearAllStatusEffects()} as milk does. */
+  public ItemBuilder consumeEffect(ConsumeEffect... effects) {
+    return edit(
+        stack ->
+            ItemAbilities.consumable(stack, consumable -> consumable.addEffects(List.of(effects))));
+  }
+
+  /** What is left of the item after it was used, like the bowl of a stew. */
+  public ItemBuilder remainder(ItemStack left) {
+    return edit(
+        stack -> stack.setData(DataComponentTypes.USE_REMAINDER, UseRemainder.useRemainder(left)));
+  }
+
+  public ItemBuilder remainder(Material left) {
+    return remainder(new ItemStack(left));
+  }
+
+  // ==========================================
+  // Fighting
+  // ==========================================
+
+  /** Block attacks with a right click, like a shield. */
+  public ItemBuilder blocks() {
+    BlocksAttacks shield = Material.SHIELD.getDefaultData(DataComponentTypes.BLOCKS_ATTACKS);
+    return edit(stack -> stack.setData(DataComponentTypes.BLOCKS_ATTACKS, shield));
+  }
+
+  /**
+   * Block a part of the damage with a right click, at once and from the front.
+   *
+   * @param part from 0 to 1, e.g. 0.5 for half of the damage
+   */
+  public ItemBuilder blocks(double part) {
+    BlocksAttacks shield = Material.SHIELD.getDefaultData(DataComponentTypes.BLOCKS_ATTACKS);
+    BlocksAttacks.Builder blocks =
+        BlocksAttacks.blocksAttacks()
+            .itemDamage(shield.itemDamage())
+            .disableCooldownScale(shield.disableCooldownScale())
+            .addDamageReduction(
+                DamageReduction.damageReduction()
+                    .factor((float) Math.clamp(part, 0, 1))
+                    .horizontalBlockingAngle(90)
+                    .build());
+    for (String same : List.of("bypassedBy", "blockSound", "disableSound")) {
+      ItemAbilities.copy(shield, BlocksAttacks.class, blocks, BlocksAttacks.Builder.class, same);
+    }
+    return edit(stack -> stack.setData(DataComponentTypes.BLOCKS_ATTACKS, blocks));
+  }
+
+  /** Save who holds the item from death, like a totem of undying. */
+  public ItemBuilder totem() {
+    DeathProtection totem =
+        Material.TOTEM_OF_UNDYING.getDefaultData(DataComponentTypes.DEATH_PROTECTION);
+    return edit(stack -> stack.setData(DataComponentTypes.DEATH_PROTECTION, totem));
+  }
+
+  /** Save who holds the item from death, with these effects instead of those of a totem. */
+  public ItemBuilder totem(PotionEffect... effects) {
+    DeathProtection.Builder totem =
+        DeathProtection.deathProtection().addEffect(ConsumeEffect.clearAllStatusEffects());
+    if (effects.length > 0) {
+      totem.addEffect(ConsumeEffect.applyStatusEffects(List.of(effects), 1));
+    }
+    return edit(stack -> stack.setData(DataComponentTypes.DEATH_PROTECTION, totem));
+  }
+
+  /** The damage of a hit in half hearts, as the item shows it. A diamond sword has 7. */
+  public ItemBuilder attackDamage(double damage) {
+    return hand(Attribute.ATTACK_DAMAGE, "base_attack_damage", damage - 1);
+  }
+
+  /** How many hits a second are at full strength. A sword has 1.6, an empty hand 4. */
+  public ItemBuilder attackSpeed(double speed) {
+    return hand(Attribute.ATTACK_SPEED, "base_attack_speed", speed - 4);
+  }
+
+  // The game shows modifiers with these names as "7 Attack Damage" and not as "+6"
+  private ItemBuilder hand(Attribute attribute, String name, double amount) {
+    AttributeModifier modifier =
+        new AttributeModifier(
+            NamespacedKey.minecraft(name),
+            amount,
+            AttributeModifier.Operation.ADD_NUMBER,
+            EquipmentSlotGroup.MAINHAND);
+    return edit(
+        stack -> ItemAbilities.attribute(stack, attribute, modifier, EquipmentSlotGroup.MAINHAND));
+  }
+
+  /** What each hit costs the item, and how long it stops a shield it hits. An axe has 2 and 5. */
+  public ItemBuilder weapon(int damagePerHit, double disableShieldSeconds) {
+    return edit(
+        stack ->
+            stack.setData(
+                DataComponentTypes.WEAPON,
+                Weapon.weapon()
+                    .itemDamagePerAttack(Math.max(0, damagePerHit))
+                    .disableBlockingForSeconds((float) Math.max(0, disableShieldSeconds))));
+  }
+
+  /** How the arm moves when the item is swung, and for how many ticks. Usually 6. */
+  public ItemBuilder swing(SwingAnimation.Animation animation, int ticks) {
+    // Called swing_animation until 1.21.11
+    NamespacedKey name = NamespacedKey.minecraft("attack_animation");
+    String type =
+        Registry.DATA_COMPONENT_TYPE.get(name) != null ? "attack_animation" : "swing_animation";
+    String kind = animation.name().toLowerCase(Locale.ROOT);
+    return data(type, "{type:" + kind + ",duration:" + Math.max(1, ticks) + "}");
+  }
+
+  // ==========================================
+  // Wearing & Attributes
+  // ==========================================
+
+  /** Let players wear the item, also with a right click. */
+  public ItemBuilder wearable(EquipmentSlot slot) {
+    return edit(stack -> stack.setData(DataComponentTypes.EQUIPPABLE, Equippable.equippable(slot)));
+  }
+
+  /**
+   * Let players wear the item with the look of an armor.
+   *
+   * @param armor the name of the look, e.g. {@code "diamond"} or one of a resource pack
+   */
+  public ItemBuilder wearable(EquipmentSlot slot, String armor) {
+    NamespacedKey look = ItemAbilities.key(armor);
+    return edit(
+        stack ->
+            stack.setData(
+                DataComponentTypes.EQUIPPABLE, Equippable.equippable(slot).assetId(look)));
+  }
+
+  /** Fly with the item like with an elytra. It goes in the chest slot unless it is wearable. */
+  public ItemBuilder glider() {
+    return edit(
+        stack -> {
+          stack.setData(DataComponentTypes.GLIDER);
+          if (!stack.hasData(DataComponentTypes.EQUIPPABLE)) {
+            stack.setData(
+                DataComponentTypes.EQUIPPABLE, Equippable.equippable(EquipmentSlot.CHEST));
+          }
+        });
+  }
+
+  /**
+   * Change an attribute of the player while the item is in a slot, e.g. {@code
+   * attribute(Attribute.MAX_HEALTH, 4, EquipmentSlotGroup.HEAD)}. Attributes the item already has
+   * stay.
+   */
+  public ItemBuilder attribute(Attribute attribute, double amount, EquipmentSlotGroup slot) {
+    return attribute(attribute, amount, AttributeModifier.Operation.ADD_NUMBER, slot);
+  }
+
+  public ItemBuilder attribute(
+      Attribute attribute,
+      double amount,
+      AttributeModifier.Operation operation,
+      EquipmentSlotGroup slot) {
+    return edit(
+        stack -> {
+          // The same name on another worn item would replace this one
+          String name =
+              String.join(
+                  ".",
+                  attribute.getKey().getKey(),
+                  slot.toString(),
+                  stack.getType().getKey().getKey());
+          AttributeModifier modifier =
+              new AttributeModifier(
+                  new NamespacedKey("javaskript", name.toLowerCase(Locale.ROOT)),
+                  amount,
+                  operation,
+                  slot);
+          ItemAbilities.attribute(stack, attribute, modifier, slot);
+        });
+  }
+
+  // ==========================================
+  // Using & Durability
+  // ==========================================
+
+  /**
+   * How long to wait after the item was eaten, thrown or used. It counts for every item of the same
+   * material; use {@link #cooldown(double, String)} to keep others out. 0 removes it.
+   */
+  public ItemBuilder cooldown(double seconds) {
+    return cooldown(seconds, null);
+  }
+
+  /** A cooldown shared only by items with the same group. */
+  public ItemBuilder cooldown(double seconds, String group) {
+    if (!(seconds > 0)) {
+      return removeData(DataComponentTypes.USE_COOLDOWN);
+    }
+    UseCooldown.Builder cooldown = UseCooldown.useCooldown((float) seconds);
+    if (group != null) {
+      cooldown.cooldownGroup(ItemAbilities.key(group));
+    }
+    return edit(stack -> stack.setData(DataComponentTypes.USE_COOLDOWN, cooldown));
+  }
+
+  /**
+   * How many fit in one slot, from 1 to 99. The game has no items that both stack and break, so
+   * more than 1 takes the durability away.
+   */
+  public ItemBuilder maxStack(int size) {
+    int allowed = Math.clamp(size, 1, 99);
+    return edit(
+        stack -> {
+          if (allowed > 1) {
+            stack.unsetData(DataComponentTypes.MAX_DAMAGE);
+            stack.unsetData(DataComponentTypes.DAMAGE);
+          }
+          stack.setData(DataComponentTypes.MAX_STACK_SIZE, allowed);
+        });
+  }
+
+  /** How much damage the item takes before it breaks. It no longer stacks then. */
+  public ItemBuilder maxDamage(int damage) {
+    return edit(
+        stack -> {
+          stack.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
+          stack.setData(DataComponentTypes.MAX_DAMAGE, Math.max(1, damage));
+          if (!stack.hasData(DataComponentTypes.DAMAGE)) {
+            stack.setData(DataComponentTypes.DAMAGE, 0);
+          }
+        });
+  }
+
+  /** What repairs the item in an anvil. */
+  public ItemBuilder repairableWith(Material... materials) {
+    Repairable repairable = Repairable.repairable(ItemAbilities.items(materials));
+    return edit(stack -> stack.setData(DataComponentTypes.REPAIRABLE, repairable));
+  }
+
+  /** How good the enchantments of a table are for this item. Gold has 22, diamond 10. */
+  public ItemBuilder enchantable(int value) {
+    return edit(
+        stack ->
+            stack.setData(
+                DataComponentTypes.ENCHANTABLE, Enchantable.enchantable(Math.max(1, value))));
+  }
+
+  /** The dropped item does not burn, like netherite. */
+  public ItemBuilder fireproof() {
+    DamageResistant netherite =
+        Material.NETHERITE_INGOT.getDefaultData(DataComponentTypes.DAMAGE_RESISTANT);
+    return edit(stack -> stack.setData(DataComponentTypes.DAMAGE_RESISTANT, netherite));
+  }
+
+  // ==========================================
+  // Tools & Adventure Mode
+  // ==========================================
+
+  /** Break blocks at this speed, and get their drops. Diamond has 8, a hand 1. */
+  public ItemBuilder mines(double speed, Material... blocks) {
+    RegistryKeySet<BlockType> set = ItemAbilities.blocks(blocks);
+    return edit(stack -> ItemAbilities.mines(stack, set, (float) speed));
+  }
+
+  /** The same for a group of blocks, e.g. {@code Tag.MINEABLE_PICKAXE}. */
+  public ItemBuilder mines(double speed, Tag<Material> blocks) {
+    RegistryKeySet<BlockType> set = ItemAbilities.blocks(blocks);
+    return edit(stack -> ItemAbilities.mines(stack, set, (float) speed));
+  }
+
+  /** Blocks that the item can break in adventure mode. */
+  public ItemBuilder canBreak(Material... blocks) {
+    RegistryKeySet<BlockType> set = ItemAbilities.blocks(blocks);
+    return edit(stack -> ItemAbilities.allow(stack, DataComponentTypes.CAN_BREAK, set));
+  }
+
+  public ItemBuilder canBreak(Tag<Material> blocks) {
+    RegistryKeySet<BlockType> set = ItemAbilities.blocks(blocks);
+    return edit(stack -> ItemAbilities.allow(stack, DataComponentTypes.CAN_BREAK, set));
+  }
+
+  /** Blocks that the item can be placed on in adventure mode. */
+  public ItemBuilder canPlaceOn(Material... blocks) {
+    RegistryKeySet<BlockType> set = ItemAbilities.blocks(blocks);
+    return edit(stack -> ItemAbilities.allow(stack, DataComponentTypes.CAN_PLACE_ON, set));
+  }
+
+  public ItemBuilder canPlaceOn(Tag<Material> blocks) {
+    RegistryKeySet<BlockType> set = ItemAbilities.blocks(blocks);
+    return edit(stack -> ItemAbilities.allow(stack, DataComponentTypes.CAN_PLACE_ON, set));
+  }
+
+  // ==========================================
+  // Look & Tooltip
+  // ==========================================
+
+  /** The model of another item or of a resource pack, e.g. {@code pack.itemModel("ruby")}. */
+  public ItemBuilder itemModel(Key model) {
+    return edit(stack -> stack.setData(DataComponentTypes.ITEM_MODEL, model));
+  }
+
+  public ItemBuilder itemModel(String model) {
+    return itemModel(ItemAbilities.key(model));
+  }
+
+  /** Shimmer without an enchantment. {@code glint(false)} hides it on enchanted items. */
+  public ItemBuilder glint(boolean glint) {
+    return edit(stack -> stack.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, glint));
+  }
+
+  /** The color of the name, unless the name has its own. */
+  public ItemBuilder rarity(ItemRarity rarity) {
+    return edit(stack -> stack.setData(DataComponentTypes.RARITY, rarity));
+  }
+
+  /** Show nothing at all when the mouse is over the item. */
+  public ItemBuilder hideTooltip() {
+    return edit(stack -> ItemAbilities.tooltip(stack, true, List.of()));
+  }
+
+  /** Leave parts out of the tooltip, e.g. {@code hideInTooltip("attribute_modifiers")}. */
+  public ItemBuilder hideInTooltip(String... components) {
+    return edit(stack -> ItemAbilities.tooltip(stack, null, ItemAbilities.find(components)));
+  }
+
+  public ItemBuilder hideInTooltip(DataComponentType... components) {
+    return edit(stack -> ItemAbilities.tooltip(stack, null, List.of(components)));
+  }
+
+  /** A frame and background for the tooltip from a resource pack. */
+  public ItemBuilder tooltipStyle(String style) {
+    NamespacedKey key = ItemAbilities.key(style);
+    return edit(stack -> stack.setData(DataComponentTypes.TOOLTIP_STYLE, key));
+  }
+
+  // ==========================================
+  // Any Other Data Component
+  // ==========================================
+
+  /**
+   * Set any component by its name and value as in {@code /give}, e.g. {@code
+   * data("jukebox_playable", "'minecraft:pigstep'")}. If this version of the game does not have it,
+   * the console says so once and the item goes without it.
+   */
+  public ItemBuilder data(String component, String value) {
+    return edit(stack -> ItemAbilities.set(stack, component, value));
+  }
+
+  /** Set a component that has no value, e.g. {@code data("intangible_projectile")}. */
+  public ItemBuilder data(String component) {
+    return data(component, "{}");
+  }
+
+  public <T> ItemBuilder data(DataComponentType.Valued<T> component, T value) {
+    return edit(stack -> stack.setData(component, value));
+  }
+
+  public <T> ItemBuilder data(
+      DataComponentType.Valued<T> component, DataComponentBuilder<T> value) {
+    return edit(stack -> stack.setData(component, value));
+  }
+
+  public ItemBuilder data(DataComponentType.NonValued component) {
+    return edit(stack -> stack.setData(component));
+  }
+
+  /** Take components away, also those every item of the material has, e.g. {@code "food"}. */
+  public ItemBuilder removeData(String... components) {
+    return removeData(ItemAbilities.find(components).toArray(DataComponentType[]::new));
+  }
+
+  public ItemBuilder removeData(DataComponentType... components) {
+    return edit(
+        stack -> {
+          for (DataComponentType component : components) {
+            stack.unsetData(component);
+          }
+        });
+  }
+
+  // The meta holds changes that the item does not have yet, and must know those made here
+  private ItemBuilder edit(Consumer<ItemStack> change) {
+    if (meta != null) {
+      item.setItemMeta(meta);
+    }
+    change.accept(item);
+    meta = item.getItemMeta();
+    return this;
   }
 
   // ==========================================
