@@ -5,7 +5,7 @@ JavaSkript supports dynamic Maven dependencies, allowing scripts to use any libr
 ## How It Works
 
 When a script declares dependencies, JavaSkript automatically:
-1. Downloads the library and all transitive dependencies from Maven Central
+1. Downloads the library and all transitive dependencies from the mirror of Maven Central that Paper uses, and from Maven Central itself what the mirror does not have. The environment variable `PAPER_DEFAULT_CENTRAL_REPOSITORY` sets another mirror
 2. Adds them to the compilation classpath
 3. Injects them into the script's isolated ClassLoader at runtime
 
@@ -252,7 +252,7 @@ If dependencies fail to download:
 
 ## Security
 
-- Dependencies are downloaded over HTTPS from Maven Central
+- Dependencies are downloaded over HTTPS from the mirror or Maven Central
 - No code execution during download
 - Dependencies run in isolated ClassLoaders
 - Same security model as regular Bukkit plugins

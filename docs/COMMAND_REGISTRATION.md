@@ -417,7 +417,7 @@ public class WarpScript {
                 .executesPlayer((player, ctx) -> {
                     String name = ctx.getString("name");
                     warps.put(name.toLowerCase(), player.getLocation());
-                    ctx.replySuccess("Warp '" + name + "' set!");
+                    ctx.replySuccess("Warp '" + SafeText.of(name) + "' set!");
                 })
             )
 
@@ -444,7 +444,7 @@ public class WarpScript {
                     player.teleportAsync(loc);
                     ctx.replySuccess("Teleported!");
                 } else {
-                    ctx.replyError("Unknown warp: " + name);
+                    ctx.replyError("Unknown warp: " + SafeText.of(name));
                 }
             })
             .register();

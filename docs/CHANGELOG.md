@@ -7,6 +7,8 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 ### Added
 - **Particles:** `particle(player, "dust red size:2 circle:2")` shows every particle of 1.21.11 to 26.4.1 with all its options, as shapes and as effects that run, follow players and can be changed or removed at any time
 - **Dialogs before joining:** `dialogs.beforeJoin(visitor -> ...)` shows every kind of dialog and input to players who are still connecting. Scripts let them in, disconnect them or show the next screen, and read the answers after they joined
+- **Text from players:** `send(player, "{home} is set", "home", typed)` and `safe(typed)` show what a player typed exactly as it is, in every kind of text. Typed colors, tags and buttons do nothing
+- Paper's newer classes need no `import` either: item components, registries, dialogs, mob goals, `ParticleBuilder`, `BukkitRunnable`, scoreboards and about 500 more
 - `ScriptScheduler`: tasks at a location or entity that repeat, for Folia
 - **Resource packs are merged into one**, so scripts no longer hide each other's files. `/js pack conflicts` shows where packs disagree and `/js pack use` picks one. `.separate()` or `merge: false` sends packs on their own as before
 - **Text effects:** `<fx:rainbow>`, `wave`, `shake`, `pulse`, `shimmer` and your own in a line of GLSL, for 1.21.11, 26.3 and 26.4.1
@@ -46,9 +48,15 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - `/team` only worked for operators, because its permission `javaskript.team` was never declared. Everyone may use it now; take the permission away to forbid it
 - `/team create` said twice that the team was created
 - `/team join` of a full team showed `{max}` instead of the limit, an expired invite showed `{team}`, and invites show the team's name instead of its id
+- Players could put colors into the messages of a `messages.yml` with `&` codes, and into the tab list with a team name if `player-format` contains `{team}`
+- **Folia:** `broadcast` of `Script`, `chat` and `Players` only reached operators and the console, because Folia forgets the permission for it
+- `/team info` showed raw tags for a team with a name such as `R&B`
+- A value in a message that contains the placeholder of another value is no longer filled in as well
 - A script no longer fails to load because Maven Central is busy for a moment while a library downloads
 
 ### Changed
+- `Vector` without an import is Bukkit's `Vector` instead of `java.util.Vector`, so `player.setVelocity(new Vector(0, 1, 0))` works. `Vector<String>` still is the list
+- Libraries of scripts come from the mirror of Maven Central that Paper recommends. Maven Central itself is only asked for what the mirror does not have
 - `PlayerResourcePackStatusEvent#getID()` is the id of the merged pack; use `resourcePacks.isLoaded(player, pack)` to ask about one pack
 - All bundled examples extend `Script` and are about a third of their old size. Some of their commands changed; example files already on a server stay as they are
 

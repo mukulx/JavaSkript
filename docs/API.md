@@ -45,7 +45,7 @@ Complete reference for all JavaSkript APIs available to scripts.
 
 ## Short Scripts: `Script` & Automatic Imports
 
-Scripts do not need `import` lines for Bukkit, Paper events, Adventure text, common Java classes (`List`, `Map`, `UUID`, `Duration`, ...) and everything from JavaSkript. Write the imports you want; they always win over the automatic ones. Classes from other plugins and from dependencies still need an import.
+Scripts do not need `import` lines for Bukkit, Paper events, Adventure text, common Java classes (`List`, `Map`, `UUID`, `Duration`, ...) and everything from JavaSkript. Paper's newer classes work without one too, such as `DataComponentTypes`, `RegistryKey`, `Dialog` and `ParticleBuilder`. Write the imports you want; they always win over the automatic ones. `Vector` is Bukkit's, except where a script writes it as a list, like `Vector<String>`. Classes from other plugins and from dependencies still need an import.
 
 Extending `Script` gives you everything else in one line each. It is optional, and all of it is cleaned up when the script unloads:
 
@@ -72,6 +72,7 @@ public class Hello extends Script {
 | `later(entity, ticks, ...)` | Delay something that changes a player or entity (needed on Folia) |
 | `async(...)` | Slow work in the background |
 | `send(player, text)`, `broadcast(text)` | Messages with MiniMessage or `&` colors |
+| `send(player, "{home} is set", "home", typed)`, `safe(typed)` | [Text from players](#text-from-players), shown exactly as typed |
 | `ask(player, question, text -> ...)` | Ask for text in a window |
 | `confirm(player, question, () -> ...)` | Ask yes or no in a window |
 | `menu(title)`, `item(material, text)` | [Menus](#menu) |
@@ -83,6 +84,31 @@ public class Hello extends Script {
 The helpers `scheduler`, `config`, `commands`, `events`, `cooldowns`, `chat`, `dialogs`, `sidebars`, `holograms`, `particles`, `mannequins`, `bossBars`, `actionBars` and `economy` are ready to use as well. They work from `onEnable` on, not in constructors or field initializers.
 
 See `ShopExample.java` for a shop, a sidebar with a ranking and a player list in one short script.
+
+### Text from Players
+
+`send(player, "<gold>Title: " + typed)` reads what the player typed as formatting too. Someone could hide a button in it that runs a command as whoever clicks it. Give such text a name instead, and it is shown exactly as typed:
+
+```java
+send(player, "<gold>{home} is set", "home", typed);
+broadcast("<gray>{who}: <white>{text}", "who", player, "text", typed);
+```
+
+`safe(...)` does the same in any place that takes MiniMessage or `&` colors:
+
+```java
+item(Material.PAPER, "<gold>" + safe(typed) + "\n<gray>by " + player.getName());
+menu("Shop of " + safe(name));
+form("<gold>Settings").text("<gray>Your motto: " + safe(motto));
+titles.send(player, "<red>" + safe(typed));
+sidebar("<gold>Clans", who -> List.of("<gray>Clan: <white>" + safe(clan(who))));
+```
+
+- Works in messages, titles, action bars, boss bars, items, menus, sidebars, holograms, dialogs, toasts, NPCs, team messages, `ctx.reply(...)` and chat buttons, also inside `<hover:...>` and `<click:...>`.
+- Any value can be used, such as a number, a player (the name) or a `Component` (its text without colors).
+- Values are never colors: write `<red>` in the text, not in a value.
+- Without `Script`: `SafeText.of(typed)` and `SafeText.fill("{home} is set", "home", typed)`.
+- Only use it for text that is formatted. Save, compare and send to websites what the player typed itself; `Component.text(typed)` and `MiniMessage.miniMessage()` do not know safe values either. `SafeText.plain(text)` turns one back.
 
 ---
 
@@ -1955,7 +1981,7 @@ import com.zaxxer.hikari.HikariDataSource;
 ### How It Works
 
 1. JavaSkript parses `@dependency` comments
-2. Downloads JARs from Maven Central
+2. Downloads JARs from a mirror of Maven Central, and from Maven Central itself what the mirror does not have
 3. Caches them in `plugins/JavaSkript/libs/`
 4. Adds them to the script's classpath
 5. Resolves what those libraries need themselves, at every level, following parent POMs, BOMs and exclusions. When two libraries want different versions, the one declared closest to your script wins
@@ -2409,7 +2435,7 @@ Hides player's next chat message from everyone else and delivers it to a callbac
 ```java
 // General text prompt:
 chat.prompt(player, "<yellow>Type your warp name in chat (or 'cancel'):", (p, name) -> {
-    Players.msg(p, "<green>Warp '" + name + "' created!");
+    Players.msg(p, "<green>Warp '" + SafeText.of(name) + "' created!");
 });
 
 // Validated number prompt (with auto-bounds checking and re-prompting):
