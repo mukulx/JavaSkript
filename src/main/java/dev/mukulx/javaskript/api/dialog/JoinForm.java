@@ -1,8 +1,11 @@
 package dev.mukulx.javaskript.api.dialog;
 
 import dev.mukulx.javaskript.api.gui.ItemBuilder;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.dialog.Dialog;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -32,6 +35,21 @@ import org.bukkit.inventory.ItemStack;
  * disconnect the player, unless {@link #back} or {@link #onClose} is set.
  */
 public final class JoinForm {
+
+  // Some of these name groups of blocks, items or damage, which the game gets later
+  private static final List<DataComponentType> USES =
+      List.of(
+          DataComponentTypes.BLOCKS_ATTACKS,
+          DataComponentTypes.CAN_BREAK,
+          DataComponentTypes.CAN_PLACE_ON,
+          DataComponentTypes.CONSUMABLE,
+          DataComponentTypes.DAMAGE_RESISTANT,
+          DataComponentTypes.DEATH_PROTECTION,
+          DataComponentTypes.EQUIPPABLE,
+          DataComponentTypes.JUKEBOX_PLAYABLE,
+          DataComponentTypes.REPAIRABLE,
+          DataComponentTypes.TOOL,
+          DataComponentTypes.USE_REMAINDER);
 
   private final JoiningPlayer visitor;
   private final Form form;
@@ -72,11 +90,18 @@ public final class JoinForm {
     return this;
   }
 
-  /** The game does not know enchantments yet at this point, so the item only glows. */
+  /**
+   * The game does not know enchantments yet at this point, so the item only glows. What the item
+   * can do is left out as well, as nobody can use it here.
+   */
   public JoinForm item(ItemStack item, String text) {
     ItemStack shown = item;
-    if (!item.getEnchantments().isEmpty()) {
+    if (USES.stream().anyMatch(item::isDataOverridden)) {
       shown = item.clone();
+      USES.forEach(shown::resetData);
+    }
+    if (!item.getEnchantments().isEmpty()) {
+      shown = shown.clone();
       shown.removeEnchantments();
       shown.editMeta(meta -> meta.setEnchantmentGlintOverride(true));
     }
