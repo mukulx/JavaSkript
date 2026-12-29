@@ -416,6 +416,9 @@ public class ExamplesCheck {
           b -> b.inventory.values().stream().anyMatch(i -> i.endsWith(item.getValue())));
     }
     says("customitem book", "Have fun!");
+    for (String item : List.of("snack", "tea", "guard", "crown", "wings", "charm", "drill")) {
+      says("special " + item, "Have fun!");
+    }
     does(
         "hyperion",
         "blade",

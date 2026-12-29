@@ -16,6 +16,7 @@ Compare two versions one after the other on the same machine, and more than once
 - `bot/ExamplesCheck.java`: all bundled examples, with `modules.economy` enabled in the mode `builtin`. Start with a new server, because it checks what happens on the first join
 - `bot/LeakCheck.java`: scripts with unused dialog buttons leave memory when they unload, and their old buttons do nothing. Needs `bot/scripts/LeakTestScript.java`
 - `bot/SafeCheck.java`: typed text is shown as typed in every kind of text. Needs `bot/scripts/SafeTestScript.java`
+- `bot/AbilityCheck.java`: eats, blocks, wears, flies and digs with items that have abilities. Needs `bot/scripts/AbilityTestScript.java`, and `before` or `after` as its last argument: run it again with `after` once the server was restarted
 - `bot/MoreCheck.java`: the helpers no example uses. Needs `bot/scripts/MoreTestScript.java`
 
 Only use a **private test server** with `online-mode=false`, as bots have no account. The checks send commands to its console through a pipe:
