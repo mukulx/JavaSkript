@@ -270,6 +270,7 @@ public class TitleHelper {
   public static class Quick {
 
     public static Component gradient(String text, TextColor start, TextColor end) {
+      text = SafeText.plain(text);
       Component result = Component.empty();
       int length = text.length();
 
@@ -289,7 +290,7 @@ public class TitleHelper {
     public static Title success(String message) {
       return Title.title(
           Component.text("✓ Success").color(TextColor.color(85, 255, 85)),
-          Component.text(message).color(TextColor.color(255, 255, 255)),
+          Component.text(SafeText.plain(message)).color(TextColor.color(255, 255, 255)),
           Title.Times.times(
               Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
     }
@@ -297,7 +298,7 @@ public class TitleHelper {
     public static Title error(String message) {
       return Title.title(
           Component.text("✗ Error").color(TextColor.color(255, 85, 85)),
-          Component.text(message).color(TextColor.color(255, 255, 255)),
+          Component.text(SafeText.plain(message)).color(TextColor.color(255, 255, 255)),
           Title.Times.times(
               Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
     }
@@ -305,7 +306,7 @@ public class TitleHelper {
     public static Title warning(String message) {
       return Title.title(
           Component.text("⚠ Warning").color(TextColor.color(255, 215, 0)),
-          Component.text(message).color(TextColor.color(255, 255, 255)),
+          Component.text(SafeText.plain(message)).color(TextColor.color(255, 255, 255)),
           Title.Times.times(
               Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
     }
@@ -313,7 +314,7 @@ public class TitleHelper {
     public static Title info(String message) {
       return Title.title(
           Component.text("ℹ Info").color(TextColor.color(85, 170, 255)),
-          Component.text(message).color(TextColor.color(255, 255, 255)),
+          Component.text(SafeText.plain(message)).color(TextColor.color(255, 255, 255)),
           Title.Times.times(
               Duration.ofMillis(500), Duration.ofMillis(3000), Duration.ofMillis(500)));
     }

@@ -203,7 +203,7 @@ public class BossBarHelper {
   public void updateText(Player player, String text) {
     BossBar bossBar = activeBossBars.get(player.getUniqueId());
     if (bossBar != null) {
-      bossBar.name(Component.text(text));
+      bossBar.name(Component.text(SafeText.plain(text)));
     }
   }
 

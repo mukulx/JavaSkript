@@ -2,6 +2,7 @@ package dev.mukulx.javaskript.api.team.tab;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.PlaceholderHelper;
+import dev.mukulx.javaskript.api.SafeText;
 import dev.mukulx.javaskript.api.team.Team;
 import dev.mukulx.javaskript.api.team.TeamRole;
 import dev.mukulx.javaskript.util.PlayerNames;
@@ -242,8 +243,8 @@ public class TeamTabBridge {
                 .replace("{prefix}", prefix != null ? prefix : "")
                 .replace("{suffix}", suffix != null ? suffix : "")
                 .replace("{tag}", team.getTag())
-                .replace("{team}", team.getName())
-                .replace("{player}", player.getName())
+                .replace("{team}", SafeText.of(team.getName()))
+                .replace("{player}", SafeText.of(player.getName()))
                 .replace(
                     "{role}",
                     team.getRole(player.getUniqueId()).map(TeamRole::getDisplayName).orElse(""));

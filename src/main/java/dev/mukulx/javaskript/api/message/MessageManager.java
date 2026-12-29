@@ -1,8 +1,11 @@
 package dev.mukulx.javaskript.api.message;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.api.SafeText;
 import dev.mukulx.javaskript.util.TextUtil;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -67,18 +70,7 @@ public class MessageManager {
     // Decided by the message itself, so a team called "R&B" does not switch the format
     boolean legacy = LEGACY_CODE.matcher(raw).find();
 
-    if (replacements != null && replacements.length >= 2) {
-      for (int i = 0; i < replacements.length - 1; i += 2) {
-        String key = replacements[i];
-        String val = replacements[i + 1];
-        if (key != null && val != null) {
-          // Escape player-controlled text so it cannot inject MiniMessage tags or click events.
-          raw = raw.replace(key, legacy ? val : escapeMiniMessage(val));
-        }
-      }
-    }
-
-    return render(raw, legacy);
+    return render(replacements != null ? fill(raw, replacements) : raw, legacy);
   }
 
   /** Parse message with a map of placeholders. */
@@ -91,15 +83,38 @@ public class MessageManager {
     boolean legacy = LEGACY_CODE.matcher(raw).find();
 
     if (placeholders != null) {
-      for (Map.Entry<String, String> entry : placeholders.entrySet()) {
-        if (entry.getKey() != null && entry.getValue() != null) {
-          String safeValue = legacy ? entry.getValue() : escapeMiniMessage(entry.getValue());
-          raw = raw.replace("{" + entry.getKey() + "}", safeValue);
+      List<String> replacements = new ArrayList<>();
+      placeholders.forEach(
+          (key, value) -> {
+            replacements.add(key != null ? "{" + key + "}" : null);
+            replacements.add(value);
+          });
+      raw = fill(raw, replacements.toArray(String[]::new));
+    }
+    return render(raw, legacy);
+  }
+
+  /**
+   * Replace all keys in one go, so that a value containing another key stays as it is. Values may
+   * come from players and never count as formatting.
+   */
+  private static String fill(String text, String... replacements) {
+    StringBuilder filled = new StringBuilder();
+    int at = 0;
+    next:
+    while (at < text.length()) {
+      for (int i = 0; i + 1 < replacements.length; i += 2) {
+        String key = replacements[i];
+        String value = replacements[i + 1];
+        if (key != null && value != null && !key.isEmpty() && text.startsWith(key, at)) {
+          filled.append(SafeText.of(value));
+          at += key.length();
+          continue next;
         }
       }
+      filled.append(text.charAt(at++));
     }
-
-    return render(raw, legacy);
+    return filled.toString();
   }
 
   /** Send a configured message directly to a CommandSender. */
@@ -135,12 +150,13 @@ public class MessageManager {
     }
     if (legacy) {
       message = message.replace('&', '§');
-      return LegacyComponentSerializer.legacySection().deserialize(message);
+      Component parsed = LegacyComponentSerializer.legacySection().deserialize(message);
+      return SafeText.isIn(message) ? TextUtil.showSafeText(parsed) : parsed;
     }
     try {
       return TextUtil.mini(message);
     } catch (Exception e) {
-      return Component.text(message);
+      return Component.text(SafeText.plain(message));
     }
   }
 }

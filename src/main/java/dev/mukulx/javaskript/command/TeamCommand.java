@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.command;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.api.SafeText;
 import dev.mukulx.javaskript.api.message.MessageManager;
 import dev.mukulx.javaskript.api.team.Team;
 import dev.mukulx.javaskript.api.team.TeamRole;
@@ -575,9 +576,9 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
 
     String knownLeader = PlayerNames.get(team.getLeader());
     String leaderName = knownLeader != null ? knownLeader : "Unknown";
-    String safeTeamName = MessageManager.escapeMiniMessage(team.getName());
-    String safeTeamId = MessageManager.escapeMiniMessage(team.getId());
-    String safeLeader = MessageManager.escapeMiniMessage(leaderName);
+    String safeTeamName = SafeText.of(team.getName());
+    String safeTeamId = SafeText.of(team.getId());
+    String safeLeader = SafeText.of(leaderName);
 
     player.sendMessage(
         messages.parse("<color:#FF8C00><bold>=== Team: " + safeTeamName + " ===</bold></color>"));
@@ -609,9 +610,7 @@ public class TeamCommand implements CommandExecutor, TabCompleter {
 
     // Online players (escape names so they cannot inject formatting)
     List<String> onlineNames =
-        team.getOnlinePlayers().stream()
-            .map(p -> MessageManager.escapeMiniMessage(p.getName()))
-            .toList();
+        team.getOnlinePlayers().stream().map(p -> SafeText.of(p.getName())).toList();
     player.sendMessage(
         messages.parse(
             "<color:#FFA726>Online ("

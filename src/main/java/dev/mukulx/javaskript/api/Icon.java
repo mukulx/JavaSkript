@@ -114,7 +114,7 @@ public final class Icon {
     if (arguments.hasNext()) {
       String second = arguments.pop().value();
       if (name.equals("head")) {
-        return Tag.selfClosingInserting(head(second));
+        return Tag.selfClosingInserting(head(SafeText.plain(second)));
       }
       name = name + ':' + second;
     }

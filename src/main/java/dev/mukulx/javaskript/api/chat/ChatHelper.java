@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.chat;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.api.SafeText;
 import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -247,6 +248,7 @@ public class ChatHelper implements Listener {
             .matcher(
                 STRIP_SECTION.matcher(STRIP_AMP.matcher(message).replaceAll("")).replaceAll(""))
             .replaceAll("");
+    stripped = SafeText.plain(stripped);
 
     int messagePxSize = 0;
     boolean isBold = message.contains("<bold>") || message.contains("&l") || message.contains("§l");

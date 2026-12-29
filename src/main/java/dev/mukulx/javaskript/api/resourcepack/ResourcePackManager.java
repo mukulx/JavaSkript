@@ -719,7 +719,7 @@ public final class ResourcePackManager implements Listener {
     ResourcePackRequest.Builder builder =
         ResourcePackRequest.resourcePackRequest().packs(infos).required(required).replace(false);
     if (!settings.prompt().isBlank()) {
-      builder.prompt(TextUtil.miniMessage().deserialize(settings.prompt()));
+      builder.prompt(TextUtil.mini(settings.prompt()));
     }
     return builder.build();
   }

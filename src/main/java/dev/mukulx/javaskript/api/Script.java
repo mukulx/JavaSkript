@@ -125,6 +125,29 @@ public abstract class Script {
     ServerUtil.broadcast(TextUtil.parse(text));
   }
 
+  /**
+   * Send a message with values from players, e.g. {@code send(player, "<gold>{home} is set",
+   * "home", typed)}. The text may have formatting, the values are shown exactly as they are.
+   *
+   * @param values names and values in turn
+   */
+  protected void send(CommandSender receiver, String text, Object... values) {
+    send(receiver, SafeText.fill(text, values));
+  }
+
+  /** Broadcast a message with values from players, as {@code send} does. */
+  protected void broadcast(String text, Object... values) {
+    broadcast(SafeText.fill(text, values));
+  }
+
+  /**
+   * Text from a player for any place that takes formatted text, e.g. {@code item(Material.PAPER,
+   * "<gold>" + safe(typed))}. It is shown exactly as typed.
+   */
+  protected String safe(Object value) {
+    return SafeText.of(value);
+  }
+
   /** Ask for text in a window. The action does not run if the player closes it. */
   protected void ask(Player player, String question, Consumer<String> answer) {
     form(question)
