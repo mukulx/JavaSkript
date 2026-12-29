@@ -15,12 +15,12 @@ import dev.mukulx.javaskript.api.particle.ParticleEffect;
 import dev.mukulx.javaskript.api.particle.ParticleHelper;
 import dev.mukulx.javaskript.api.sidebar.Sidebar;
 import dev.mukulx.javaskript.api.sidebar.SidebarHelper;
+import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
@@ -122,7 +122,7 @@ public abstract class Script {
   }
 
   protected void broadcast(String text) {
-    Bukkit.broadcast(TextUtil.parse(text));
+    ServerUtil.broadcast(TextUtil.parse(text));
   }
 
   /** Ask for text in a window. The action does not run if the player closes it. */

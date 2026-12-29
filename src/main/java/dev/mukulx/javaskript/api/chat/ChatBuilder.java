@@ -1,12 +1,12 @@
 package dev.mukulx.javaskript.api.chat;
 
+import dev.mukulx.javaskript.util.ServerUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
-import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -177,6 +177,6 @@ public class ChatBuilder {
 
   /** Broadcast this assembled message to all online players and console. */
   public void broadcast() {
-    Bukkit.broadcast(build());
+    ServerUtil.broadcast(build());
   }
 }

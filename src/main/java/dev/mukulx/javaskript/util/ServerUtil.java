@@ -1,6 +1,9 @@
 package dev.mukulx.javaskript.util;
 
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Server;
+import org.bukkit.entity.Player;
 
 /** Utility class for server detection and compatibility checks. */
 public class ServerUtil {
@@ -137,6 +140,21 @@ public class ServerUtil {
       Bukkit.getGlobalRegionScheduler().run(plugin, task -> action.run());
     } else {
       Bukkit.getScheduler().runTask(plugin, action);
+    }
+  }
+
+  /** Send a message to everyone, also on Folia. */
+  public static void broadcast(Component message) {
+    int receivers = Bukkit.broadcast(message);
+    if (receivers == 0 || !isFolia()) {
+      return; // 0: a plugin cancelled it, as the console always receives one
+    }
+    // Folia forgets the permission it sends broadcasts by for everyone who is not an operator
+    for (Player player : Bukkit.getOnlinePlayers()) {
+      if (!player.isPermissionSet(Server.BROADCAST_CHANNEL_USERS)
+          && player.hasPermission(Server.BROADCAST_CHANNEL_USERS)) {
+        player.sendMessage(message);
+      }
     }
   }
 }

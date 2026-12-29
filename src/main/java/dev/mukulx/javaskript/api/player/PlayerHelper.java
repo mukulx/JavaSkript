@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.player;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
+import dev.mukulx.javaskript.util.ServerUtil;
 import dev.mukulx.javaskript.util.TextUtil;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -107,7 +108,7 @@ public class PlayerHelper {
   public void broadcast(String message) {
     if (message == null) return;
     Component comp = parse(message);
-    Bukkit.broadcast(comp);
+    ServerUtil.broadcast(comp);
   }
 
   /** Broadcast a formatted message to all online players with a specific permission. */

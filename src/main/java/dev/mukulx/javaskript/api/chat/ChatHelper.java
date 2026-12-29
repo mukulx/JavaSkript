@@ -300,7 +300,7 @@ public class ChatHelper implements Listener {
   /** Broadcast formatted message. */
   public void broadcast(String message) {
     if (message != null) {
-      Bukkit.broadcast(parse(message));
+      ServerUtil.broadcast(parse(message));
     }
   }
 
