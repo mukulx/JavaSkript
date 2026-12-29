@@ -72,7 +72,92 @@ final class AutoImports {
           "net.kyori.adventure.title",
           "net.kyori.adventure.bossbar",
           "dev.mukulx.javaskript.api.**",
-          "dev.mukulx.javaskript.event");
+          "dev.mukulx.javaskript.event",
+          // New packages go below, so that no name of an existing script changes its meaning
+          "com.destroystokyo.paper",
+          "com.destroystokyo.paper.entity",
+          "com.destroystokyo.paper.entity.ai",
+          "com.destroystokyo.paper.profile",
+          "io.papermc.paper",
+          "io.papermc.paper.advancement",
+          "io.papermc.paper.ban",
+          "io.papermc.paper.block",
+          "io.papermc.paper.chat",
+          "io.papermc.paper.command.brigadier",
+          "io.papermc.paper.command.brigadier.argument",
+          "io.papermc.paper.command.brigadier.argument.predicate",
+          "io.papermc.paper.command.brigadier.argument.range",
+          "io.papermc.paper.command.brigadier.argument.resolvers",
+          "io.papermc.paper.command.brigadier.argument.resolvers.selector",
+          "io.papermc.paper.connection",
+          "io.papermc.paper.datacomponent",
+          "io.papermc.paper.datacomponent.item",
+          "io.papermc.paper.datacomponent.item.**",
+          "io.papermc.paper.datapack",
+          "io.papermc.paper.dialog",
+          "io.papermc.paper.entity",
+          "io.papermc.paper.inventory",
+          "io.papermc.paper.inventory.tooltip",
+          "io.papermc.paper.math",
+          "io.papermc.paper.persistence",
+          "io.papermc.paper.plugin.lifecycle.event",
+          "io.papermc.paper.plugin.lifecycle.event.types",
+          "io.papermc.paper.potion",
+          "io.papermc.paper.raytracing",
+          "io.papermc.paper.registry",
+          "io.papermc.paper.registry.data",
+          "io.papermc.paper.registry.data.dialog",
+          "io.papermc.paper.registry.data.dialog.**",
+          "io.papermc.paper.registry.keys",
+          "io.papermc.paper.registry.keys.tags",
+          "io.papermc.paper.registry.set",
+          "io.papermc.paper.registry.tag",
+          "io.papermc.paper.scoreboard.numbers",
+          "io.papermc.paper.text",
+          "io.papermc.paper.threadedregions.scheduler",
+          "io.papermc.paper.world",
+          "io.papermc.paper.world.damagesource",
+          "io.papermc.paper.world.flag",
+          "org.bukkit.advancement",
+          "org.bukkit.ban",
+          "org.bukkit.block.banner",
+          "org.bukkit.block.data.type",
+          "org.bukkit.block.sign",
+          "org.bukkit.block.spawner",
+          "org.bukkit.block.structure",
+          "org.bukkit.boss",
+          "org.bukkit.configuration",
+          "org.bukkit.configuration.file",
+          "org.bukkit.configuration.serialization",
+          "org.bukkit.damage",
+          "org.bukkit.entity.boat",
+          "org.bukkit.entity.memory",
+          "org.bukkit.entity.minecart",
+          "org.bukkit.generator",
+          "org.bukkit.generator.structure",
+          "org.bukkit.inventory.meta.components",
+          "org.bukkit.inventory.meta.trim",
+          "org.bukkit.inventory.recipe",
+          "org.bukkit.inventory.view",
+          "org.bukkit.loot",
+          "org.bukkit.map",
+          "org.bukkit.metadata",
+          "org.bukkit.packs",
+          "org.bukkit.plugin.java",
+          "org.bukkit.plugin.messaging",
+          "org.bukkit.profile",
+          "org.bukkit.projectiles",
+          "org.bukkit.scheduler",
+          "org.bukkit.scoreboard",
+          "org.bukkit.structure",
+          "org.bukkit.tag",
+          "net.kyori.adventure.key",
+          "net.kyori.adventure.audience",
+          "net.kyori.adventure.text.minimessage.tag.resolver");
+
+  // Bukkit's Vector is what scripts mean, unless they write it as a list: Vector<String>
+  private static final String VECTOR = "org.bukkit.util.Vector";
+  private static final Pattern VECTOR_LIST = Pattern.compile("(?<![\\w.$])Vector\\s*<");
 
   private static final Pattern PACKAGE = Pattern.compile("\\A\\s*package\\s+[\\w.\\s]+;");
   private static final Pattern IMPORT =
@@ -127,7 +212,11 @@ final class AutoImports {
 
     StringBuilder text = new StringBuilder();
     for (String name : wanted) {
-      text.append("import ").append(known.get(name)).append("; ");
+      String type = known.get(name);
+      if (type.equals(VECTOR) && VECTOR_LIST.matcher(code).find()) {
+        type = "java.util.Vector";
+      }
+      text.append("import ").append(type).append("; ");
     }
     return text.toString();
   }
@@ -247,6 +336,9 @@ final class AutoImports {
           byPackage.get(each).forEach(add(known, each));
         }
       }
+    }
+    if (byPackage.getOrDefault("org.bukkit.util", Set.of()).contains("Vector")) {
+      known.put("Vector", VECTOR);
     }
     known.keySet().removeIf(AutoImports::isInJavaLang);
     return Map.copyOf(known);

@@ -101,4 +101,36 @@ class AutoImportsTest {
     List<CompileError> errors = compile("public class Test { Strnig s; }").errors();
     assertTrue(errors.get(0).message().contains("Strnig"));
   }
+
+  @Test
+  void newerClassesOfPaperNeedNoImport() {
+    assertCompiles(
+        """
+        public class Test extends Script {
+          Object[] used = {
+            DataComponentTypes.GLIDER, RegistryKey.ENCHANTMENT, EnchantmentKeys.SHARPNESS,
+            RegistryAccess.class, Dialog.class, DialogBase.class, ActionButton.class,
+            DialogAction.class, DialogBody.class, Equippable.class, ParticleBuilder.class,
+            Goal.class, GoalKey.class, PlayerProfile.class, TeleportFlag.class, BlockPosition.class,
+            BukkitRunnable.class, Scoreboard.class, DisplaySlot.SIDEBAR, DamageSource.class,
+            YamlConfiguration.class, ChatRenderer.class, Commands.class, Placeholder.class,
+            Key.key("a:b"), Audience.class, LootTable.class, ArmorTrim.class, BlockProjectileSource.class
+          };
+          void profile(Player player) {
+            PlayerProfile profile = player.getPlayerProfile();
+            profile.hasTextures();
+          }
+        }
+        """);
+  }
+
+  @Test
+  void aVectorIsTheOneOfBukkitUnlessItIsAList() {
+    assertCompiles(
+        "public class Test { void up(Player p) { p.setVelocity(new Vector(0, 1, 0)); } }");
+    assertCompiles(
+        "public class Test { Vector<String> names = new Vector<>(); { names.add(\"a\"); } }");
+    assertCompiles(
+        "import java.util.*; public class Test { Vector names = new Vector(); { names.add(1); } }");
+  }
 }
