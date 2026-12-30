@@ -103,6 +103,11 @@ final class Bot implements AutoCloseable {
   final List<String> particles = new CopyOnWriteArrayList<>();
   final Map<Integer, String> entities = new java.util.concurrent.ConcurrentHashMap<>();
   final Map<Integer, String> entityTexts = new java.util.concurrent.ConcurrentHashMap<>();
+  final Map<Integer, Map<Integer, Object>> entityData =
+      new java.util.concurrent.ConcurrentHashMap<>();
+  private final Map<Integer, VecDeltaCodec> entityPositions =
+      new java.util.concurrent.ConcurrentHashMap<>();
+  volatile java.util.function.Consumer<Packet<?>> onPacket = packet -> {};
   final Map<Integer, String> menu = new java.util.concurrent.ConcurrentHashMap<>();
   final Map<Integer, String> inventory = new java.util.concurrent.ConcurrentHashMap<>();
   final Map<String, String> sidebarLines = new java.util.concurrent.ConcurrentHashMap<>();
@@ -112,6 +117,7 @@ final class Bot implements AutoCloseable {
   volatile List<String> suggestions;
   volatile boolean canFly;
   volatile int experience;
+  volatile long received; // bytes
 
   private final Socket socket;
   private final DataInputStream in;
@@ -517,6 +523,7 @@ final class Bot implements AutoCloseable {
       while (true) {
         byte[] frame = new byte[readInt()];
         in.readFully(frame);
+        received += frame.length;
         ByteBuf data = Unpooled.wrappedBuffer(frame);
         if (threshold >= 0) {
           int length = readInt(data);
@@ -541,6 +548,7 @@ final class Bot implements AutoCloseable {
         }
         try {
           answer(packet);
+          onPacket.accept(packet);
         } catch (IOException e) {
           throw e;
         } catch (Throwable t) {
@@ -700,17 +708,28 @@ final class Bot implements AutoCloseable {
                 .getKey(((net.minecraft.core.particles.ParticleOptions) particle).getType())
                 .getPath());
       }
-      case ClientboundAddEntityPacket p ->
-          entities.put(
-              p.getId(), net.minecraft.world.entity.EntityType.getKey(p.getType()).getPath());
+      case ClientboundAddEntityPacket p -> {
+        entityData.put(p.getId(), new java.util.concurrent.ConcurrentHashMap<>());
+        moved(p.getId(), new Vec3(p.getX(), p.getY(), p.getZ()));
+        entities.put(
+            p.getId(), net.minecraft.world.entity.EntityType.getKey(p.getType()).getPath());
+      }
+      case ClientboundEntityPositionSyncPacket p -> moved(p.id(), end(get(p, "values", "position")));
+      case ClientboundTeleportEntityPacket p -> moved(p.id(), p.change().position());
+      case ClientboundMoveEntityPacket p -> moved(p);
       case ClientboundRemoveEntitiesPacket p -> {
         for (Object id : (Iterable<?>) get(p, "entityIds", "getEntityIds")) {
           entities.remove(id);
           entityTexts.remove(id);
+          entityData.remove(id);
+          entityPositions.remove(id);
         }
       }
       case ClientboundSetEntityDataPacket p -> {
         for (var value : p.packedItems()) {
+          entityData
+              .computeIfAbsent(p.id(), id -> new java.util.concurrent.ConcurrentHashMap<>())
+              .put(value.id(), value.value());
           Object content =
               value.value() instanceof Optional<?> maybe ? maybe.orElse(null) : value.value();
           if (content instanceof Component text) {
@@ -768,6 +787,55 @@ final class Bot implements AutoCloseable {
         }
       }
     }
+  }
+
+  /** Where an entity is or is moving to, or null if it isn't there. */
+  Vec3 positionOf(int entity) {
+    VecDeltaCodec position = entityPositions.get(entity);
+    return position == null ? null : position.delta(Vec3.ZERO).reverse();
+  }
+
+  private void moved(int entity, Vec3 to) {
+    VecDeltaCodec position = new VecDeltaCodec();
+    position.setBase(to);
+    entityPositions.put(entity, position);
+  }
+
+  private void moved(ClientboundMoveEntityPacket packet) throws ReflectiveOperationException {
+    var id = ClientboundMoveEntityPacket.class.getDeclaredField("entityId");
+    id.setAccessible(true);
+    VecDeltaCodec position = entityPositions.get(id.getInt(packet));
+    if (!packet.hasPosition() || position == null) {
+      return;
+    }
+    Object to;
+    try {
+      // Since 26.x a packet can hold several steps
+      Object delta = packet.getClass().getMethod("getPositionDelta").invoke(packet);
+      Class<?> type = Class.forName("net.minecraft.network.protocol.game.VecDelta");
+      to = type.getMethod("decode", VecDeltaCodec.class).invoke(delta, position);
+    } catch (NoSuchMethodException e) {
+      to =
+          VecDeltaCodec.class
+              .getMethod("decode", long.class, long.class, long.class)
+              .invoke(
+                  position,
+                  ((Number) get(packet, "getXa")).longValue(),
+                  ((Number) get(packet, "getYa")).longValue(),
+                  ((Number) get(packet, "getZa")).longValue());
+    }
+    moved(id.getInt(packet), end(to));
+  }
+
+  private static Vec3 end(Object position) throws ReflectiveOperationException {
+    if (position instanceof Vec3 there) {
+      return there;
+    }
+    if (position instanceof net.minecraft.world.entity.PositionMoveRotation there) {
+      return there.position();
+    }
+    var end = Class.forName("net.minecraft.world.entity.PositionPath").getMethod("endPosition");
+    return (Vec3) end.invoke(position);
   }
 
   private void item(int window, int slot, net.minecraft.world.item.ItemStack item) {

@@ -17,6 +17,8 @@ Compare two versions one after the other on the same machine, and more than once
 - `bot/LeakCheck.java`: scripts with unused dialog buttons leave memory when they unload, and their old buttons do nothing. Needs `bot/scripts/LeakTestScript.java`
 - `bot/SafeCheck.java`: typed text is shown as typed in every kind of text. Needs `bot/scripts/SafeTestScript.java`
 - `bot/AbilityCheck.java`: eats, blocks, wears, flies and digs with items that have abilities. Needs `bot/scripts/AbilityTestScript.java`, and `before` or `after` as its last argument: run it again with `after` once the server was restarted
+- `bot/HologramCheck.java`: holograms that spin, slide, grow and are clicked, drawn from the packets like the game does it. Needs `bot/scripts/HologramTestScript.java`, and the log of the server as its third argument. Run it with `after` as its last one once the server was restarted
+- `bot/HologramLoad.java`: what many moving holograms cost, on Paper. Needs the same script, and their number as the last argument
 - `bot/MoreCheck.java`: the helpers no example uses. Needs `bot/scripts/MoreTestScript.java`
 
 Only use a **private test server** with `online-mode=false`, as bots have no account. The checks send commands to its console through a pipe:

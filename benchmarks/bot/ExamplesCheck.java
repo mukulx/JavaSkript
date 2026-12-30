@@ -43,6 +43,7 @@ public class ExamplesCheck {
     check("dialogs of the builders", ExamplesCheck::dialogs);
     check("forms", ExamplesCheck::forms);
     check("holograms", ExamplesCheck::holograms);
+    check("moving holograms", ExamplesCheck::movingHolograms);
     check("npcs", ExamplesCheck::npcs);
     check("items", ExamplesCheck::items);
     check("commands and suggestions", ExamplesCheck::commands);
@@ -377,6 +378,35 @@ public class ExamplesCheck {
         "hologramexample clear",
         "gone",
         b -> count("text_display") + count("item_display") + count("block_display") == 0);
+  }
+
+  private static void movingHolograms() throws Exception {
+    does("holodemo crate", "crate", b -> count("item_display") == 1 && count("interaction") == 1);
+    bot.attack(entity("interaction"));
+    bot.await("the reward", b -> b.heard("You found 3 diamonds!"));
+    bot.await("it to go", b -> count("item_display") + count("interaction") == 0);
+    does("holodemo door", "door", b -> count("block_display") == 2 && count("interaction") == 1);
+    int block = entity("block_display");
+    double closed = bot.positionOf(block).y;
+    bot.use(entity("interaction"));
+    bot.await("open", b -> Math.abs(b.positionOf(block).y - closed - 2) < 0.01);
+    bot.await("closed again", b -> Math.abs(b.positionOf(block).y - closed) < 0.01);
+    does("holodemo clear", "gone", b -> count("block_display") == 0);
+    does("holodemo coin", "coin", b -> count("item_display") == 1);
+    bot.await("the coin to go", b -> count("item_display") == 0);
+    does("holodemo button", "button", b -> count("interaction") == 1);
+    bot.use(entity("interaction"));
+    bot.await(
+        "a vote", b -> b.entityTexts.values().stream().anyMatch(t -> t.contains("Votes: 1")));
+    does("holodemo clear", "gone", b -> count("text_display") + count("interaction") == 0);
+  }
+
+  private static int entity(String type) {
+    return bot.entities.entrySet().stream()
+        .filter(e -> e.getValue().equals(type))
+        .findFirst()
+        .get()
+        .getKey();
   }
 
   private static void npcs() throws Exception {
