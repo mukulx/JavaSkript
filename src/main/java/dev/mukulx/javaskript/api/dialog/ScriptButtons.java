@@ -3,7 +3,6 @@ package dev.mukulx.javaskript.api.dialog;
 import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
 import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.registry.data.dialog.action.DialogActionCallback;
-import java.lang.StackWalker.StackFrame;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -15,9 +14,6 @@ import net.kyori.adventure.audience.Audience;
  * until it is pressed or 12 hours have passed, which would keep the script in memory as well.
  */
 public final class ScriptButtons {
-
-  private static final StackWalker CALLERS =
-      StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 
   // The server holds the buttons. Once it drops one, it disappears from here too
   private static final Map<ClassLoader, Set<Button>> BUTTONS = new WeakHashMap<>();
@@ -84,13 +80,6 @@ public final class ScriptButtons {
       return script;
     }
     // A function made by Java or a library, such as first.andThen(second)
-    return CALLERS.walk(
-        frames ->
-            frames
-                .map(StackFrame::getDeclaringClass)
-                .map(Class::getClassLoader)
-                .filter(ScriptClassLoader.class::isInstance)
-                .findFirst()
-                .orElse(null));
+    return ScriptClassLoader.ofCaller();
   }
 }

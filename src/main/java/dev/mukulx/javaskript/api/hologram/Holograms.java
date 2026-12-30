@@ -2,7 +2,12 @@ package dev.mukulx.javaskript.api.hologram;
 
 import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.api.HologramHelper;
+import dev.mukulx.javaskript.script.loader.ScriptClassLoader;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -23,6 +28,9 @@ public final class Holograms {
 
   private static HologramHelper helper;
 
+  // They would stay behind when the script that made them unloads
+  private static final Map<ClassLoader, Set<Hologram>> OF_SCRIPTS = new WeakHashMap<>();
+
   private Holograms() {}
 
   private static HologramHelper get() {
@@ -36,34 +44,57 @@ public final class Holograms {
     helper = h;
   }
 
+  private static Hologram own(Hologram hologram) {
+    ClassLoader script = ScriptClassLoader.ofCaller();
+    if (script != null) {
+      synchronized (OF_SCRIPTS) {
+        OF_SCRIPTS
+            .computeIfAbsent(script, key -> Collections.newSetFromMap(new WeakHashMap<>()))
+            .add(hologram);
+      }
+    }
+    return hologram;
+  }
+
+  /** Remove the holograms that a script made with this class. */
+  public static void removeAllOf(ClassLoader script) {
+    Set<Hologram> holograms;
+    synchronized (OF_SCRIPTS) {
+      holograms = OF_SCRIPTS.remove(script);
+    }
+    if (holograms != null) {
+      holograms.forEach(Hologram::remove);
+    }
+  }
+
   /** Create a fluent Hologram builder at the location. */
   public static Hologram create(Location location) {
-    return get().create(location);
+    return own(get().create(location));
   }
 
   /** Create a multi-line text hologram builder at the location. */
   public static Hologram create(Location location, String... lines) {
-    return get().create(location, lines);
+    return own(get().create(location, lines));
   }
 
   /** Create a multi-line text hologram builder at the location with components. */
   public static Hologram create(Location location, Component... lines) {
-    return get().create(location, lines);
+    return own(get().create(location, lines));
   }
 
   /** Create a single-line floating text hologram and spawn it immediately. */
   public static Hologram text(Location location, String text) {
-    return get().createText(location, text);
+    return create(location).line(text).spawn();
   }
 
   /** Create a single-line floating text hologram with custom scale and spawn it immediately. */
   public static Hologram text(Location location, String text, double scale) {
-    return get().create(location).line(text).scale(scale).spawn();
+    return create(location).line(text).scale(scale).spawn();
   }
 
   /** Create a single-line floating text hologram with Component and spawn it immediately. */
   public static Hologram text(Location location, Component text) {
-    return get().createText(location, text);
+    return create(location).line(text).spawn();
   }
 
   /**
@@ -71,39 +102,39 @@ public final class Holograms {
    * immediately.
    */
   public static Hologram text(Location location, Component text, double scale) {
-    return get().create(location).line(text).scale(scale).spawn();
+    return create(location).line(text).scale(scale).spawn();
   }
 
   /** Create a floating 3D item showcase and spawn it immediately. */
   public static Hologram item(Location location, ItemStack item) {
-    return get().createItem(location, item);
+    return create(location).item(item).spawn();
   }
 
   /** Create a floating 3D item showcase with custom scale and spawn it immediately. */
   public static Hologram item(Location location, ItemStack item, double scale) {
-    return get().create(location).item(item, scale).spawn();
+    return create(location).item(item, scale).spawn();
   }
 
   /** Create a floating 3D item showcase from Material and spawn it immediately. */
   public static Hologram item(Location location, Material material) {
-    return get().createItem(location, new ItemStack(material));
+    return create(location).item(new ItemStack(material)).spawn();
   }
 
   /**
    * Create a floating 3D item showcase from Material with custom scale and spawn it immediately.
    */
   public static Hologram item(Location location, Material material, double scale) {
-    return get().create(location).item(new ItemStack(material), scale).spawn();
+    return create(location).item(new ItemStack(material), scale).spawn();
   }
 
   /** Create a floating 3D block showcase and spawn it immediately. */
   public static Hologram block(Location location, Material material) {
-    return get().createBlock(location, material);
+    return create(location).block(material).spawn();
   }
 
   /** Create a floating 3D block showcase with custom scale and spawn it immediately. */
   public static Hologram block(Location location, Material material, double scale) {
-    return get().create(location).block(material).scale(scale).spawn();
+    return create(location).block(material).scale(scale).spawn();
   }
 
   /** Remove all active holograms spawned via this facade. */

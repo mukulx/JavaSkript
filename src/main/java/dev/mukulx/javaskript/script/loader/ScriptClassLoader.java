@@ -14,6 +14,9 @@ import java.util.Map;
 
 public class ScriptClassLoader extends URLClassLoader {
 
+  private static final StackWalker CALLERS =
+      StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
   private final JavaSkriptPlugin plugin;
   private final String scriptName;
   private final Map<String, Class<?>> loadedClasses;
@@ -32,6 +35,18 @@ public class ScriptClassLoader extends URLClassLoader {
     this.plugin = plugin;
     this.scriptName = scriptName;
     this.loadedClasses = new HashMap<>();
+  }
+
+  /** The script whose code is running right now, or null if no script is involved. */
+  public static ScriptClassLoader ofCaller() {
+    return CALLERS.walk(
+        frames ->
+            frames
+                .map(frame -> frame.getDeclaringClass().getClassLoader())
+                .filter(ScriptClassLoader.class::isInstance)
+                .map(ScriptClassLoader.class::cast)
+                .findFirst()
+                .orElse(null));
   }
 
   private static URL[] buildURLs(List<File> dependencies) {

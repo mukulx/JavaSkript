@@ -131,6 +131,9 @@ public class ScriptInstance {
       this.pdc = plugin.getAPI().getPDCHelper();
       this.holograms = new HologramHelper(plugin);
       context.own("holograms", holograms::removeAll);
+      context.own(
+          "shared holograms",
+          () -> dev.mukulx.javaskript.api.hologram.Holograms.removeAllOf(classLoader));
       this.particles =
           new dev.mukulx.javaskript.api.particle.ParticleHelper(plugin, scriptKey, scheduler);
       context.own("particles", particles::close);
