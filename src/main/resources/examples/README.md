@@ -28,6 +28,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 - **PDCExample.java** - PersistentDataContainer (PDC / NBT) on items and entities
 - **ParticleExample.java** - Every particle, shapes and running effects, in one line each
 - **HologramExample.java** - Modern Display Entity holograms (floating text, 3D items, blocks)
+- **MovingHologramExample.java** - Holograms that spin, float, slide and grow, and run code when clicked
 - **MannequinExample.java** - Paper 1.21.11+ Mannequins (interactive NPCs, player skins, poses, equipment)
 - **ResourcePackExample.java** - A resource pack with a custom item, a picture in text and text effects
 - **AdvancementExample.java** - Paper 1.21.11+ Advancements (instant toasts, custom tabs & backgrounds, quest criteria, completion callbacks)
@@ -86,7 +87,7 @@ Copy any example to `plugins/JavaSkript/scripts/` on your server to use it.
 | Dialogs before joining | BeforeJoinExample |
 | PersistentData (PDC) | PDCExample |
 | Particles | ParticleExample |
-| Modern Holograms | HologramExample |
+| Modern Holograms | HologramExample, MovingHologramExample |
 | PlaceholderAPI | PlaceholderExample |
 | Multiple Classes | MultiClassExample |
 | Maven Dependencies | ExtraInventory (HikariCP) |

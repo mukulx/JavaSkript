@@ -1658,6 +1658,7 @@ public class ScriptManager {
       "GUIExample.java",
       "HealCommand.java",
       "HologramExample.java",
+      "MovingHologramExample.java",
       "LifecycleExample.java",
       "MultiClassExample.java",
       "NBSPlayer.java",
