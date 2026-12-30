@@ -120,6 +120,9 @@ public final class JavaSkriptPlugin extends JavaPlugin {
       getServer()
           .getPluginManager()
           .registerEvents(new dev.mukulx.javaskript.api.hologram.HologramChunkListener(this), this);
+      getServer()
+          .getPluginManager()
+          .registerEvents(new dev.mukulx.javaskript.api.hologram.HologramClickListener(), this);
 
       // Register Mannequin interaction listener & static facade
       try {

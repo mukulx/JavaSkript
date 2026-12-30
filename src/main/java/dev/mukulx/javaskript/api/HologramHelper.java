@@ -5,7 +5,9 @@ import dev.mukulx.javaskript.api.hologram.Hologram;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -20,7 +22,8 @@ import org.bukkit.inventory.ItemStack;
 public class HologramHelper {
 
   private final JavaSkriptPlugin plugin;
-  private final List<Hologram> activeHolograms = new ArrayList<>();
+  // Folia adds and removes from several threads
+  private final Set<Hologram> activeHolograms = Collections.synchronizedSet(new LinkedHashSet<>());
 
   public HologramHelper(JavaSkriptPlugin plugin) {
     this.plugin = plugin;
@@ -33,7 +36,7 @@ public class HologramHelper {
    * @return Hologram instance
    */
   public Hologram create(Location location) {
-    Hologram hologram = new Hologram(plugin, location);
+    Hologram hologram = new Hologram(plugin, location, activeHolograms);
     activeHolograms.add(hologram);
     return hologram;
   }
@@ -129,7 +132,7 @@ public class HologramHelper {
    * unloads.
    */
   public void removeAll() {
-    for (Hologram hologram : new ArrayList<>(activeHolograms)) {
+    for (Hologram hologram : getAll()) {
       hologram.remove();
     }
     activeHolograms.clear();
@@ -142,7 +145,9 @@ public class HologramHelper {
    * @return Unmodifiable collection of active holograms
    */
   public Collection<Hologram> getAll() {
-    return Collections.unmodifiableList(activeHolograms);
+    synchronized (activeHolograms) {
+      return List.copyOf(activeHolograms);
+    }
   }
 
   /**
@@ -158,7 +163,7 @@ public class HologramHelper {
     }
     double radiusSq = radius * radius;
     List<Hologram> found = new ArrayList<>();
-    for (Hologram holo : activeHolograms) {
+    for (Hologram holo : getAll()) {
       Location hLoc = holo.getLocation();
       if (hLoc != null
           && hLoc.isWorldLoaded() // getWorld() throws once the world is gone

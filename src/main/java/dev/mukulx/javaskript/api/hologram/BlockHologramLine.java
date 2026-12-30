@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api.hologram;
 
+import java.util.function.Consumer;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -37,6 +38,11 @@ public class BlockHologramLine implements HologramLine {
 
   @Override
   public void spawn(Location location) {
+    spawn(location, display -> {});
+  }
+
+  @Override
+  public void spawn(Location location, Consumer<Display> prepare) {
     if (location == null || location.getWorld() == null) {
       return;
     }
@@ -50,6 +56,7 @@ public class BlockHologramLine implements HologramLine {
                 BlockDisplay.class,
                 display -> {
                   applyProperties(display);
+                  prepare.accept(display);
                 });
   }
 
@@ -71,24 +78,19 @@ public class BlockHologramLine implements HologramLine {
 
   @Override
   public void despawn() {
-    if (entity != null && entity.isValid()) {
-      entity.remove();
-      entity = null;
-    }
+    HologramEntities.remove(entity);
+    entity = null;
   }
 
   @Override
   public void teleport(Location location) {
-    if (entity != null && entity.isValid()) {
-      // Folia only supports async teleports; on Paper this completes at once for loaded chunks
-      entity.teleportAsync(location);
-    }
+    HologramEntities.teleport(entity, location);
   }
 
   @Override
   public void update() {
-    if (entity != null && entity.isValid() && blockData != null) {
-      entity.setBlock(blockData);
+    if (blockData != null) {
+      HologramEntities.run(entity, display -> display.setBlock(blockData));
     }
   }
 
@@ -99,7 +101,7 @@ public class BlockHologramLine implements HologramLine {
 
   @Override
   public boolean isSpawned() {
-    return entity != null && entity.isValid();
+    return HologramEntities.isHere(entity);
   }
 
   // Fluent Setters

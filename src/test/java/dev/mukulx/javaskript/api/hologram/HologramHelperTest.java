@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import dev.mukulx.javaskript.TestPlugin;
 import dev.mukulx.javaskript.api.HologramHelper;
+import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
@@ -77,5 +78,50 @@ class HologramHelperTest {
     verify(present, never()).spawn(any());
     verify(present, never()).teleport(any());
     verify(gone).spawn(any());
+  }
+
+  @Test
+  void removedHologramsAreNotKept(@TempDir Path temp) {
+    HologramHelper holograms = new HologramHelper(TestPlugin.create(temp.toFile()));
+    Hologram hologram = holograms.create(new Location(world(true), 0, 0, 0));
+    hologram.addLine(mock(HologramLine.class)).spawn();
+
+    hologram.remove();
+    assertEquals(0, holograms.getAll().size());
+
+    hologram.addLine(mock(HologramLine.class)).spawn();
+    assertEquals(1, holograms.getAll().size(), "used again, so it has to go with the script");
+  }
+
+  @Test
+  void aHologramWithoutMovementIsSpawnedAsBefore(@TempDir Path temp) {
+    HologramLine line = mock(HologramLine.class);
+    new Hologram(TestPlugin.create(temp.toFile()), new Location(world(true), 0, 0, 0))
+        .addLine(line)
+        .spawn();
+
+    verify(line).spawn(any());
+    verify(line, never()).spawn(any(), any());
+  }
+
+  @Test
+  void movementCanBeChosenBeforeItIsSpawned(@TempDir Path temp) {
+    List<String> done = new java.util.ArrayList<>();
+    HologramLine line = mock(HologramLine.class);
+    Hologram hologram =
+        new Hologram(TestPlugin.create(temp.toFile()), new Location(world(true), 0, 64, 0))
+            .addLine(line)
+            .then(() -> done.add("nothing to wait for"))
+            .grow(0, 0)
+            .grow(1, 0.5)
+            .spin()
+            .slide(0, 3, 0, 1)
+            .then(() -> done.add("too early"));
+
+    assertEquals(List.of("nothing to wait for"), done);
+    assertEquals(64, hologram.getLocation().getY(), "it waits until it is spawned");
+    bukkit.when(Bukkit::getRegionScheduler).thenReturn(mock(RegionScheduler.class));
+    hologram.spawn();
+    verify(line).spawn(any(), any());
   }
 }

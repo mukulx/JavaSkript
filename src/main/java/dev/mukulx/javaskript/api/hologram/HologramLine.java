@@ -1,5 +1,6 @@
 package dev.mukulx.javaskript.api.hologram;
 
+import java.util.function.Consumer;
 import org.bukkit.Location;
 import org.bukkit.entity.Display;
 
@@ -11,6 +12,14 @@ public interface HologramLine {
 
   /** Spawn the display entity at the specified location. */
   void spawn(Location location);
+
+  /** Spawn the display entity and change it before any player sees it. */
+  default void spawn(Location location, Consumer<Display> prepare) {
+    spawn(location);
+    if (getEntity() != null) {
+      prepare.accept(getEntity());
+    }
+  }
 
   /** Despawn and remove the entity from the world. */
   void despawn();

@@ -1,6 +1,7 @@
 package dev.mukulx.javaskript.api.hologram;
 
 import dev.mukulx.javaskript.util.TextUtil;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Color;
@@ -62,6 +63,11 @@ public class TextHologramLine implements HologramLine {
 
   @Override
   public void spawn(Location location) {
+    spawn(location, display -> {});
+  }
+
+  @Override
+  public void spawn(Location location, Consumer<Display> prepare) {
     if (location == null || location.getWorld() == null) {
       return;
     }
@@ -75,6 +81,7 @@ public class TextHologramLine implements HologramLine {
                 TextDisplay.class,
                 display -> {
                   applyProperties(display);
+                  prepare.accept(display);
                 });
   }
 
@@ -111,26 +118,19 @@ public class TextHologramLine implements HologramLine {
 
   @Override
   public void despawn() {
-    if (entity != null && entity.isValid()) {
-      entity.remove();
-      entity = null;
-    }
+    HologramEntities.remove(entity);
+    entity = null;
   }
 
   @Override
   public void teleport(Location location) {
-    if (entity != null && entity.isValid()) {
-      // Folia only supports async teleports; on Paper this completes at once for loaded chunks
-      entity.teleportAsync(location);
-    }
+    HologramEntities.teleport(entity, location);
   }
 
   @Override
   public void update() {
-    if (entity != null && entity.isValid()) {
-      Component current = (dynamicSupplier != null) ? dynamicSupplier.get() : text;
-      entity.text(current);
-    }
+    HologramEntities.run(
+        entity, display -> display.text(dynamicSupplier != null ? dynamicSupplier.get() : text));
   }
 
   @Override
@@ -140,7 +140,7 @@ public class TextHologramLine implements HologramLine {
 
   @Override
   public boolean isSpawned() {
-    return entity != null && entity.isValid();
+    return HologramEntities.isHere(entity);
   }
 
   // Fluent Setters

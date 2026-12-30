@@ -4,7 +4,12 @@ import dev.mukulx.javaskript.JavaSkriptPlugin;
 import dev.mukulx.javaskript.util.ServerUtil;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
@@ -15,8 +20,10 @@ import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
 
 /**
  * Modern, high-performance Hologram built on native Minecraft Display Entities.
@@ -27,10 +34,11 @@ import org.bukkit.scheduler.BukkitTask;
 public class Hologram {
 
   private final JavaSkriptPlugin plugin;
-  private Location location;
+  private final Set<Hologram> active;
+  private volatile Location location;
   private double lineSpacing = 0.28;
-  private final List<HologramLine> lines = new ArrayList<>();
-  private boolean spawned = false;
+  private final List<HologramLine> lines = new CopyOnWriteArrayList<>();
+  private volatile boolean spawned = false;
   private Consumer<Display> spawnHook = null;
 
   // Defaults applied to new lines
@@ -49,8 +57,20 @@ public class Hologram {
   private Object foliaTask = null;
   private long updateTicks = 0;
 
+  // Only for holograms that move or can be clicked
+  private volatile HologramAnimator animator;
+  private volatile HologramClicks clicks;
+
   public Hologram(JavaSkriptPlugin plugin, Location location) {
+    this(plugin, location, new HashSet<>());
+  }
+
+  /**
+   * @param active where it is listed from when it is spawned until it is removed
+   */
+  public Hologram(JavaSkriptPlugin plugin, Location location, Set<Hologram> active) {
     this.plugin = plugin;
+    this.active = active;
     this.location = location != null ? location.clone() : null;
   }
 
@@ -165,6 +185,20 @@ public class Hologram {
     return item(item, scale, Display.Billboard.FIXED);
   }
 
+  /**
+   * Add a block that keeps its direction instead of turning to the player.
+   *
+   * @param size 1 is as large as a real block
+   */
+  public Hologram blockFixed(Material material, double size) {
+    BlockHologramLine line = new BlockHologramLine(material);
+    line.scale(size);
+    line.glowing(defaultGlowing);
+    line.glowColor(defaultGlowColor);
+    line.viewRange(defaultViewRange);
+    return addLine(line);
+  }
+
   public Hologram block(Material material) {
     BlockHologramLine line = new BlockHologramLine(material);
     line.billboard(defaultBillboard);
@@ -202,6 +236,7 @@ public class Hologram {
       HologramLine current = lines.get(index);
       if (current instanceof TextHologramLine textLine) {
         textLine.text(text);
+        refreshClickArea();
       } else {
         TextHologramLine newLine = new TextHologramLine(text);
         applyDefaults(newLine);
@@ -217,6 +252,7 @@ public class Hologram {
       HologramLine current = lines.get(index);
       if (current instanceof TextHologramLine textLine) {
         textLine.text(text);
+        refreshClickArea();
       } else {
         TextHologramLine newLine = new TextHologramLine(text);
         applyDefaults(newLine);
@@ -232,6 +268,7 @@ public class Hologram {
       HologramLine current = lines.get(index);
       if (current instanceof ItemHologramLine itemLine) {
         itemLine.item(item);
+        refreshClickArea();
       } else {
         ItemHologramLine newLine = new ItemHologramLine(item);
         lines.set(index, newLine);
@@ -401,7 +438,10 @@ public class Hologram {
                         plugin,
                         location,
                         task -> {
-                          update();
+                          // While it slides, it may already be in another region
+                          if (Bukkit.isOwnedByCurrentRegion(this.location)) {
+                            update();
+                          }
                         },
                         ticks,
                         ticks);
@@ -434,15 +474,9 @@ public class Hologram {
     }
     despawn();
     this.spawned = true;
+    active.add(this);
     HologramChunkListener.track(this);
-
-    double currentY = location.getY();
-    for (HologramLine line : lines) {
-      Location lineLoc = location.clone();
-      lineLoc.setY(currentY);
-      spawnLine(line, lineLoc);
-      currentY -= (line.getHeight() + lineSpacing);
-    }
+    layOut(false);
     return this;
   }
 
@@ -455,19 +489,31 @@ public class Hologram {
   public void despawn() {
     this.spawned = false;
     HologramChunkListener.untrack(this);
+    HologramAnimator moving = animator;
+    if (moving != null) {
+      moving.pause();
+    }
+    HologramClicks area = clicks;
+    if (area != null) {
+      area.despawn();
+    }
     for (HologramLine line : lines) {
-      Display entity = line.getEntity();
-      if (entity != null && !entity.isValid() && ServerUtil.isFolia()) {
-        // Possibly in the middle of a teleport; its scheduler runs once it has arrived
-        entity.getScheduler().run(plugin, task -> entity.remove(), null);
-      }
       line.despawn();
     }
   }
 
   /** Remove the hologram for good. Safe to call from any thread that may use the server API. */
   public void remove() {
+    active.remove(this);
     stopUpdateTask();
+    HologramAnimator moving = animator;
+    if (moving != null) {
+      moving.close();
+    }
+    HologramClicks area = clicks;
+    if (area != null) {
+      area.close();
+    }
     if (spawned && ServerUtil.isFolia() && !Bukkit.isOwnedByCurrentRegion(location)) {
       // Scripts unload on another thread than the one that owns the entities
       try {
@@ -483,6 +529,9 @@ public class Hologram {
   private void removeLines() {
     despawn();
     lines.clear();
+    // In case it is used again
+    animator = null;
+    clicks = null;
   }
 
   public void delete() {
@@ -491,14 +540,22 @@ public class Hologram {
 
   public void teleport(Location newLocation) {
     if (newLocation == null) return;
+    HologramAnimator moving = animator;
+    if (moving != null) {
+      moving.change(HologramMotion::stopSlide);
+    }
     HologramChunkListener.untrack(this);
     this.location = newLocation.clone();
     if (spawned) {
       HologramChunkListener.track(this);
     }
     reposition();
+    followRegion();
+  }
+
+  /** Update the lines from the region that owns them now. */
+  void followRegion() {
     if (foliaTask != null) {
-      // Follow the hologram to the region that now owns its lines
       updateInterval(updateTicks);
     }
   }
@@ -507,6 +564,24 @@ public class Hologram {
     for (HologramLine line : lines) {
       line.update();
     }
+    refreshClickArea();
+  }
+
+  /** Run on the thread of its location, with its lines there if the chunk is loaded. */
+  void continueAt(Runnable action) {
+    if (!location.isWorldLoaded()) {
+      return;
+    }
+    Bukkit.getRegionScheduler()
+        .run(
+            plugin,
+            location,
+            task -> {
+              if (spawned && location.isWorldLoaded() && location.isChunkLoaded()) {
+                reposition(); // a line may still be on its way to somewhere in between
+              }
+              action.run();
+            });
   }
 
   /** Spawn the lines whose entities went away with their chunk. */
@@ -520,24 +595,288 @@ public class Hologram {
 
   private void layOut(boolean moveSpawned) {
     if (!spawned || location == null) return;
-    double currentY = location.getY();
+    HologramAnimator moving = animator;
+    forEachPlace(
+        moving != null ? moving.sizeNow() : 1,
+        (line, place) -> {
+          if (line.isSpawned() || HologramEntities.exists(line.getEntity())) {
+            if (moveSpawned) {
+              line.teleport(place);
+            }
+          } else {
+            spawnLine(line, place);
+          }
+        });
+    if (moving != null) {
+      moving.spawned();
+    }
+    refreshClickArea();
+  }
+
+  /** Lines are placed downwards from the location. */
+  void forEachPlace(double size, BiConsumer<HologramLine, Location> action) {
+    double below = 0;
     for (HologramLine line : lines) {
-      Location lineLoc = location.clone();
-      lineLoc.setY(currentY);
-      if (!line.isSpawned()) {
-        spawnLine(line, lineLoc);
-      } else if (moveSpawned) {
-        line.teleport(lineLoc);
-      }
-      currentY -= (line.getHeight() + lineSpacing);
+      Location place = location.clone();
+      place.setY(place.getY() - below * size);
+      action.accept(line, place);
+      below += line.getHeight() + lineSpacing;
     }
   }
 
   private void spawnLine(HologramLine line, Location at) {
-    line.spawn(at);
+    HologramAnimator moving = animator;
+    if (moving != null) {
+      line.spawn(at, display -> moving.dress(line, display));
+    } else {
+      line.spawn(at);
+    }
     if (spawnHook != null && line.getEntity() != null) {
       spawnHook.accept(line.getEntity());
     }
+  }
+
+  // ==========================================
+  // Movement
+  // ==========================================
+
+  /** Turn items and blocks all the time, one turn in 4 seconds. Text stays readable. */
+  public Hologram spin() {
+    return spin(4);
+  }
+
+  /**
+   * Turn items and blocks all the time, clockwise seen from above. Text stays readable. While they
+   * turn, they no longer follow the player's camera.
+   *
+   * @param secondsPerTurn less is faster, a negative number turns the other way
+   */
+  public Hologram spin(double secondsPerTurn) {
+    if (Math.abs(secondsPerTurn) < 0.25) {
+      throw new IllegalArgumentException("A turn takes at least 0.25 seconds");
+    }
+    animator().spin(ticks(secondsPerTurn));
+    return this;
+  }
+
+  /** Stop {@link #spin()}. It stays the way it points at that moment. */
+  public Hologram stopSpin() {
+    animator().spin(0);
+    return this;
+  }
+
+  /** Float gently up and down all the time. */
+  public Hologram bob() {
+    return bob(0.1, 3);
+  }
+
+  /**
+   * Float up and down all the time.
+   *
+   * @param height how far up and how far down, in blocks
+   * @param seconds for one time up and down
+   */
+  public Hologram bob(double height, double seconds) {
+    if (!(seconds >= 0.5)) {
+      throw new IllegalArgumentException("Going up and down takes at least 0.5 seconds");
+    }
+    animator().change(motion -> motion.bob(height, ticks(seconds)));
+    refreshClickArea();
+    return this;
+  }
+
+  public Hologram stopBob() {
+    animator().change(motion -> motion.bob(0, 0));
+    refreshClickArea();
+    return this;
+  }
+
+  /**
+   * Slide by some blocks, once. Several slides add up, also while one is still going on, so {@code
+   * slide(0, 3, 0, 1)} and later {@code slide(0, -3, 0, 1)} always leads back to the start.
+   */
+  public Hologram slide(double x, double y, double z, double seconds) {
+    if (location == null) return this;
+    if (ticks(seconds) == 0) {
+      teleport(getLocation().add(x, y, z));
+    } else {
+      animator().slide(x, y, z, ticks(seconds));
+    }
+    return this;
+  }
+
+  /** Slide to a place, once. In another world, it is there at once. */
+  public Hologram slideTo(Location target, double seconds) {
+    if (target == null) return this;
+    if (location == null
+        || ticks(seconds) == 0
+        || !Objects.equals(target.getWorld(), location.getWorld())) {
+      teleport(target);
+    } else {
+      animator()
+          .slideTo(new double[] {target.getX(), target.getY(), target.getZ()}, ticks(seconds));
+    }
+    return this;
+  }
+
+  /**
+   * Turn once, clockwise seen from above. Text only turns with {@code Display.Billboard.FIXED},
+   * because it faces the player otherwise.
+   */
+  public Hologram turn(double degrees, double seconds) {
+    animator().turn(degrees, ticks(seconds));
+    return this;
+  }
+
+  /**
+   * Grow or shrink once.
+   *
+   * @param size 1 is the normal size and 0 can't be seen
+   */
+  public Hologram grow(double size, double seconds) {
+    if (!(size >= 0)) {
+      throw new IllegalArgumentException("Size can't be negative: " + size);
+    }
+    animator().grow(size, ticks(seconds));
+    return this;
+  }
+
+  /**
+   * Run something once, when every slide, turn and change of size so far is over. Runs right away
+   * if nothing is moving. Movements wait while the chunk is not loaded.
+   */
+  public Hologram then(Runnable action) {
+    if (action != null) {
+      animator().then(action);
+    }
+    return this;
+  }
+
+  /** Stop every movement where it is now, and forget what {@link #then} was going to run. */
+  public Hologram stopMoving() {
+    HologramAnimator moving = animator;
+    if (moving != null) {
+      moving.stop();
+      refreshClickArea();
+    }
+    return this;
+  }
+
+  private static double ticks(double seconds) {
+    if (!Double.isFinite(seconds)) {
+      throw new IllegalArgumentException("Not a time: " + seconds);
+    }
+    return seconds * 20;
+  }
+
+  private synchronized HologramAnimator animator() {
+    if (animator == null) {
+      animator = new HologramAnimator(plugin, this);
+    }
+    return animator;
+  }
+
+  double[] position() {
+    return new double[] {location.getX(), location.getY(), location.getZ()};
+  }
+
+  void position(double[] position) {
+    Location old = location;
+    Location next = old.clone();
+    next.set(position[0], position[1], position[2]);
+    boolean otherChunk =
+        old.getBlockX() >> 4 != next.getBlockX() >> 4
+            || old.getBlockZ() >> 4 != next.getBlockZ() >> 4;
+    if (otherChunk) {
+      HologramChunkListener.untrack(this);
+    }
+    location = next;
+    if (otherChunk && spawned) {
+      HologramChunkListener.track(this);
+    }
+  }
+
+  // ==========================================
+  // Clicks
+  // ==========================================
+
+  /** Run something when a player clicks it, with either mouse button. */
+  public Hologram onClick(Consumer<Player> action) {
+    onLeftClick(action);
+    return onRightClick(action);
+  }
+
+  public Hologram onLeftClick(Consumer<Player> action) {
+    if (action != null) {
+      clicks().onLeft(action);
+      refreshClickArea();
+    }
+    return this;
+  }
+
+  public Hologram onRightClick(Consumer<Player> action) {
+    if (action != null) {
+      clicks().onRight(action);
+      refreshClickArea();
+    }
+    return this;
+  }
+
+  /**
+   * Set how large the area is that can be clicked, in blocks. Without this, it fits the lines. It
+   * is centered on them, and players can't reach blocks behind it.
+   */
+  public Hologram clickArea(double width, double height) {
+    clicks().size(width, height);
+    refreshClickArea();
+    return this;
+  }
+
+  /** Forget all click actions, so nothing is in the way of players any more. */
+  public Hologram clearClicks() {
+    HologramClicks cleared = clicks;
+    if (cleared != null) {
+      cleared.close();
+      cleared.despawn();
+    }
+    return this;
+  }
+
+  private synchronized HologramClicks clicks() {
+    if (clicks == null) {
+      clicks = new HologramClicks(plugin, this);
+    }
+    return clicks;
+  }
+
+  private void refreshClickArea() {
+    HologramClicks area = clicks;
+    if (area != null && spawned) {
+      area.update();
+    }
+  }
+
+  void moveClickArea(double[] position, double size) {
+    HologramClicks area = clicks;
+    if (area != null) {
+      area.update(position, size);
+    }
+  }
+
+  /** How a line looks without movement, and how far the hologram floats up and down. */
+  Transformation still(HologramLine line, Display display) {
+    HologramAnimator moving = animator;
+    return moving != null ? moving.still(line, display) : display.getTransformation();
+  }
+
+  double bobHeight() {
+    HologramAnimator moving = animator;
+    return moving != null ? moving.bobHeight() : 0;
+  }
+
+  double sizeNow() {
+    HologramAnimator moving = animator;
+    return moving != null ? moving.sizeNow() : 1;
   }
 
   private void applyDefaults(TextHologramLine line) {
