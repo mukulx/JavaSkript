@@ -2201,11 +2201,59 @@ holograms.create(location)
 
 #### 4. Hologram Management
 ```java
-holo.teleport(newLocation); // Move smoothly
+holo.teleport(newLocation); // There at once; slideTo moves it smoothly
 holo.setLine(0, "<green>New Title</green>");
 holo.remove(); // Despawn specific hologram
 holograms.removeAll(); // Clear all holograms
 ```
+
+#### 5. Movement
+```java
+holograms.create(location)
+    .line("<gold>Daily reward")
+    .item(new ItemStack(Material.CHEST), 2.5)
+    .spin() // one turn in 4 seconds
+    .bob()  // gently up and down
+    .spawn();
+```
+
+| Method | What it does |
+|--------|--------------|
+| `spin()`, `spin(secondsPerTurn)` | Turns items and blocks all the time. A negative number turns the other way. Text stays readable |
+| `bob()`, `bob(height, seconds)` | Floats up and down all the time |
+| `slide(x, y, z, seconds)` | Moves by some blocks, once |
+| `slideTo(location, seconds)` | Moves to a place, once |
+| `turn(degrees, seconds)` | Turns once, clockwise seen from above |
+| `grow(size, seconds)` | Changes the size once. 1 is normal, 0 can't be seen |
+| `then(action)` | Runs something once, when every slide, turn and grow so far is over |
+| `stopSpin()`, `stopBob()`, `stopMoving()` | Stops it where it is |
+
+Movements can run at the same time, and a new one takes over smoothly from where the last one is. Slides add up, so `slide(0, 3, 0, 1)` and later `slide(0, -3, 0, 1)` always lead back to the start. With 0 seconds, a change is there at once:
+
+```java
+// Pops up out of nothing
+holograms.create(location).item(coin, 2).grow(0, 0).grow(1, 0.5).spawn();
+```
+
+Items and blocks turn to the player's camera by default and stop doing that once they spin or turn. For something that only slides, such as a door, use `blockFixed(material, size)` or `itemFixed(item, size)`. A size of 1 is as large as a real block. Players can walk through displays.
+
+The game of each player draws the movement, so the server sends only a few small updates a second, and none while nobody is near. Everything goes on when a chunk loads again. A slide, turn or grow is over at once when its chunk unloads.
+
+#### 6. Clicks
+```java
+Hologram crate = holograms.create(location).item(new ItemStack(Material.CHEST), 2.5).spin();
+crate.onClick(player -> {
+    crate.clearClicks(); // only once
+    crate.grow(1.5, 1).then(crate::remove);
+    send(player, "<gold>You opened it!");
+});
+crate.spawn();
+```
+
+- `onClick(player -> ...)` runs for both mouse buttons, `onLeftClick` and `onRightClick` for one of them. Holding the right button down counts as one click.
+- The area that can be clicked fits the lines and moves with them. `clickArea(width, height)` sets it yourself.
+- Players can't break or place blocks through that area, so keep it small. `clearClicks()` takes it away.
+- Spectators and players who can't see the hologram can't click it.
 
 ---
 

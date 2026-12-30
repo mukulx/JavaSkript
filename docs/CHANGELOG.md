@@ -5,6 +5,9 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 ## [Unreleased]
 
 ### Added
+- **Moving holograms:** `spin`, `bob`, `slide`, `turn` and `grow` move holograms smoothly, and `then` runs something afterwards. Only a few updates a second are sent, and none while nobody is near
+- **Clickable holograms:** `onClick`, `onLeftClick` and `onRightClick`, with a click area that fits the hologram and follows it
+- `Hologram.blockFixed(material, size)`: a block that keeps its direction, 1 is as large as a real one
 - **Item abilities:** `ItemBuilder` makes items that players can eat, drink, block with, wear, fly with or mine with, that save from death, have a cooldown, stack higher and more, in one method each and the same on every version. `data(name, value)` sets every other data component of the game
 - **Particles:** `particle(player, "dust red size:2 circle:2")` shows every particle of 1.21.11 to 26.4.1 with all its options, as shapes and as effects that run, follow players and can be changed or removed at any time
 - **Dialogs before joining:** `dialogs.beforeJoin(visitor -> ...)` shows every kind of dialog and input to players who are still connecting. Scripts let them in, disconnect them or show the next screen, and read the answers after they joined
@@ -31,6 +34,9 @@ All notable changes to JavaSkript are documented in GitHub Releases.
 - Team placeholders and tab completions no longer read the files of offline players each time
 
 ### Fixed
+- Holograms made with `Holograms.text`, `item`, `block` or `create` stayed behind when their script was unloaded, and were there twice after a reload
+- **Folia:** moving a hologram again while it was still on its way to another region failed with an error, or left a second one behind
+- `holo.remove()` no longer keeps the removed hologram in memory until the script unloads
 - Items that can do something, such as tools for adventure mode, disconnected the player in a dialog before joining
 - **Folia:** cancelling a task did nothing, so repeating tasks went on, even after their script was unloaded
 - Scripts can use every library of the server's API, such as `Vector3f`, `PlainTextComponentSerializer` and Brigadier
